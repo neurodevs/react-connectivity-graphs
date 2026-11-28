@@ -18,6 +18,7 @@ import React, {
 } from 'react'
 import { EnrichedEdge, EnrichedNode } from './LateralFlowGraph.js'
 import PreformattedNode from './PreformattedNode.js'
+import ReciprocalEdge from './ReciprocalEdge.js'
 import RotatableNode from './RotatableNode.js'
 
 export interface GraphRendererProps {
@@ -39,6 +40,10 @@ export const highlightColor = 'dodgerblue'
 export const nodeTypes: CustomNodeTypes = {
     rotatableNode: RotatableNode,
     preformattedNode: PreformattedNode,
+}
+
+export const edgeTypes = {
+    reciprocal: ReciprocalEdge,
 }
 
 const GraphRenderer: React.FC<GraphRendererProps> = ({
@@ -94,6 +99,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 nodes={nodes as unknown as Node[]}
                 edges={edges as unknown as Edge[]}
                 nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
                 onNodesChange={keepNodeChanges}
                 onNodeClick={handleNodeClick}
                 onNodeMouseEnter={handleNodeMouseEnter}

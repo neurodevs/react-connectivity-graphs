@@ -1,4 +1,4 @@
-import { ReactFlowProvider } from '@xyflow/react'
+import { EdgeMarker, MarkerType, ReactFlowProvider } from '@xyflow/react'
 
 import React, { useMemo } from 'react'
 import { LateralizedEdge, SimpleEdge, SimpleNode } from '../types.js'
@@ -90,8 +90,10 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                 ...getMidlineNodes(),
             ],
             enrichedEdges: [
-                ...mapSimpleEdges('left'),
-                ...mapSimpleEdges('right'),
+                ...withReciprocalCurves([
+                    ...mapSimpleEdges('left'),
+                    ...mapSimpleEdges('right'),
+                ]),
                 ...getMidlineEdges(),
             ],
         } satisfies EnrichedGraph
@@ -310,6 +312,23 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 
 export default LateralFlowGraph
 
+function withReciprocalCurves(edges: EnrichedEdge[]) {
+    const drawn = new Set(
+        edges.map(({ source, target }) => `${source}>${target}`)
+    )
+
+    return edges.map((edge) =>
+        edge.source !== edge.target &&
+        drawn.has(`${edge.target}>${edge.source}`)
+            ? {
+                  ...edge,
+                  type: 'reciprocal',
+                  markerEnd: { type: MarkerType.ArrowClosed },
+              }
+            : edge
+    )
+}
+
 function opacityStyleOn(side: Side, opacity: SimpleNode['opacity']) {
     const sidedOpacity = typeof opacity === 'object' ? opacity[side] : opacity
     return sidedOpacity === undefined ? {} : { opacity: sidedOpacity }
@@ -375,6 +394,7 @@ export interface EnrichedEdge extends SimpleEdge {
     type: string
     animated: boolean
     style: EnrichedEdgeStyle
+    markerEnd?: EdgeMarker
 }
 
 export interface EnrichedEdgeStyle {

@@ -32,6 +32,11 @@ export * from './testDoubles/FakeGraphRenderer.js'
 export { default as RotatableNode } from './ui/RotatableNode.js'
 export * from './ui/RotatableNode.js'
 
+// ReciprocalEdge.tsx
+
+export { default as ReciprocalEdge } from './ui/ReciprocalEdge.js'
+export * from './ui/ReciprocalEdge.js'
+
 // PreformattedNode.tsx
 
 export { default as PreformattedNode } from './ui/PreformattedNode.js'

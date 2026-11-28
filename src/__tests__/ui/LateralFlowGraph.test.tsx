@@ -1,5 +1,6 @@
 import { test, assert } from '@neurodevs/node-tdd'
 import { render, RenderResult } from '@testing-library/react'
+import { MarkerType } from '@xyflow/react'
 
 import FakeGraphRenderer, {
     lastFakeGraphRendererProps,
@@ -158,8 +159,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqualDeep(
             lastFakeGraphRendererProps?.edges,
             [
-                ...this.mapSimpleEdges('left', true),
-                ...this.mapSimpleEdges('right', true),
+                ...this.markReciprocal([
+                    ...this.mapSimpleEdges('left', true),
+                    ...this.mapSimpleEdges('right', true),
+                ]),
                 this.enrichEdge(
                     this.verticalMidlineEdge,
                     this.enrichEdgeParams
@@ -194,6 +197,51 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async drawsReciprocalEdgesAsSeparateCurvesWithArrowheads() {
+        const [a, b] = this.simpleNodes
+
+        this.render({
+            nodes: this.simpleNodes,
+            edges: [
+                { id: 'ab', source: a.id, target: b.id, side: 'ipsilateral' },
+                { id: 'ba', source: b.id, target: a.id, side: 'ipsilateral' },
+            ],
+        })
+
+        assert.isEqualDeep(
+            this.drawnEdgeShapes,
+            [
+                ['ab-left-left', 'reciprocal', this.arrowhead],
+                ['ba-left-left', 'reciprocal', this.arrowhead],
+                ['ab-right-right', 'reciprocal', this.arrowhead],
+                ['ba-right-right', 'reciprocal', this.arrowhead],
+            ],
+            'Did not draw reciprocal edges as separate curves with arrowheads!'
+        )
+    }
+
+    @test()
+    protected static async keepsOneWayEdgesAsDefaultCurves() {
+        const [a, b] = this.simpleNodes
+
+        this.render({
+            nodes: this.simpleNodes,
+            edges: [
+                { id: 'ab', source: a.id, target: b.id, side: 'contralateral' },
+            ],
+        })
+
+        assert.isEqualDeep(
+            this.drawnEdgeShapes,
+            [
+                ['ab-left-right', 'default', undefined],
+                ['ab-right-left', 'default', undefined],
+            ],
+            'Did not keep one-way edges as default curves!'
+        )
+    }
+
+    @test()
     protected static async keepsTheEnrichedGraphForEqualContent() {
         const { rerender } = this.render()
         const enrichedBefore = lastFakeGraphRendererProps
@@ -214,6 +262,29 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     private static renderedNode(id: string) {
         return lastFakeGraphRendererProps?.nodes.find((node) => node.id === id)
+    }
+
+    private static get drawnEdgeShapes() {
+        return (lastFakeGraphRendererProps?.edges ?? [])
+            .filter(({ id }) => id !== 'vertical-midline')
+            .map(({ id, type, markerEnd }) => [id, type, markerEnd])
+    }
+
+    private static get arrowhead() {
+        return { type: MarkerType.ArrowClosed }
+    }
+
+    private static markReciprocal(edges: EnrichedEdge[]) {
+        const drawn = new Set(
+            edges.map(({ source, target }) => `${source}>${target}`)
+        )
+
+        return edges.map((edge) =>
+            edge.source !== edge.target &&
+            drawn.has(`${edge.target}>${edge.source}`)
+                ? { ...edge, type: 'reciprocal', markerEnd: this.arrowhead }
+                : edge
+        )
     }
 
     private static renderedEdge(id: string) {
@@ -421,8 +492,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     private static stylizeEdges() {
         return [
-            ...this.mapSimpleEdges('left'),
-            ...this.mapSimpleEdges('right'),
+            ...this.markReciprocal([
+                ...this.mapSimpleEdges('left'),
+                ...this.mapSimpleEdges('right'),
+            ]),
             this.enrichEdge(this.verticalMidlineEdge, this.enrichEdgeParams),
         ]
     }

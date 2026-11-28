@@ -15,6 +15,7 @@ import FakeReactFlowInstance from '../../testDoubles/FakeReactFlowInstance.js'
 import GraphRenderer, { setReactFlowComponent } from '../../ui/GraphRenderer.js'
 import { EnrichedEdge, EnrichedNode } from '../../ui/LateralFlowGraph.js'
 import PreformattedNode from '../../ui/PreformattedNode.js'
+import ReciprocalEdge from '../../ui/ReciprocalEdge.js'
 import RotatableNode from '../../ui/RotatableNode.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
@@ -93,6 +94,17 @@ export default class GraphRendererTest extends AbstractPackageTest {
                 nodeTypes: this.nodeTypes,
             },
             'Passed incorrect props to ReactFlow!'
+        )
+    }
+
+    @test()
+    protected static async drawsReciprocalEdgesWithTheReciprocalEdgeType() {
+        this.render()
+
+        assert.isEqual(
+            lastFakeReactFlowProps?.edgeTypes?.reciprocal,
+            ReciprocalEdge,
+            'Did not draw reciprocal edges with the reciprocal edge type!'
         )
     }
 
