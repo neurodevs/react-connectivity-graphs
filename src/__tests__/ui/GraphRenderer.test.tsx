@@ -444,15 +444,10 @@ export default class GraphRendererTest extends AbstractPackageTest {
             'Should set "visibility: hidden" until isLoaded!'
         )
 
-        lastFakeReactFlowProps?.onInit?.(
-            new FakeReactFlowInstance() as ReactFlowInstance
-        )
-        await this.waitFiveMs()
-
-        this.rerender()
+        await this.initWith(new FakeReactFlowInstance())
 
         assert.isTrue(
-            div.style.display !== 'none',
+            div.style.visibility !== 'hidden',
             'Should not set "visibility: hidden" after isLoaded!'
         )
     }
@@ -775,10 +770,6 @@ export default class GraphRendererTest extends AbstractPackageTest {
         this.generateFakeEdge(),
         this.generateFakeEdge('e2-1'),
     ]
-
-    private static async waitFiveMs() {
-        await new Promise((resolve) => setTimeout(resolve, 5))
-    }
 
     private static async simulateRfInstance() {
         const fake = new FakeReactFlowInstance()
