@@ -225,9 +225,10 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                         },
                         overrideStyles: {
                             height: `${dividerHeightPx}px`,
-                            backgroundSize: `calc(100% - ${dividerInsetFromNodeLines}) 100%`,
-                            backgroundPosition:
-                                side == 'left' ? 'left center' : 'right center',
+                            backgroundSize: isRevealingGroups
+                                ? `calc(100% - ${dividerInsetFromNodeLines}) 100%`
+                                : `calc((100% - ${dividerInsetFromNodeLines}) / 2) 100%`,
+                            backgroundPosition: `${side == 'left' ? 'right' : 'left'} ${dividerInsetFromNodeLines} center`,
                             backgroundRepeat: 'no-repeat',
                             backgroundImage: lineThrough(
                                 isRevealingGroups

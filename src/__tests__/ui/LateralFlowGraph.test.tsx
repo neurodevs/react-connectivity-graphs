@@ -425,20 +425,45 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         this.render(this.groupedOptions)
 
         assert.isEqualDeep(
-            this.dividers.map(({ data }) => {
-                const style = data.style as unknown as Record<string, string>
-                return [
-                    style.backgroundSize,
-                    style.backgroundPosition,
-                    style.backgroundRepeat,
-                ]
-            }),
+            this.dividerGeometry,
             [
-                ['calc(100% - 0.75rem) 100%', 'left center', 'no-repeat'],
-                ['calc(100% - 0.75rem) 100%', 'right center', 'no-repeat'],
+                [
+                    'calc((100% - 0.75rem) / 2) 100%',
+                    'right 0.75rem center',
+                    'no-repeat',
+                ],
+                [
+                    'calc((100% - 0.75rem) / 2) 100%',
+                    'left 0.75rem center',
+                    'no-repeat',
+                ],
             ],
-            'Did not start dividers outside the ring of node lines!'
+            'Did not start dividers outside the ring of node lines at half length!'
         )
+    }
+
+    @test()
+    protected static async lengthensDividersWhileGroupsAreShown() {
+        this.render(this.groupedOptions)
+
+        this.hoverNode('group-divider-2-left')
+
+        assert.isEqualDeep(
+            this.dividerGeometry.map(([size]) => size),
+            ['calc(100% - 0.75rem) 100%', 'calc(100% - 0.75rem) 100%'],
+            'Did not lengthen dividers while groups were shown!'
+        )
+    }
+
+    private static get dividerGeometry() {
+        return this.dividers.map(({ data }) => {
+            const style = data.style as unknown as Record<string, string>
+            return [
+                style.backgroundSize,
+                style.backgroundPosition,
+                style.backgroundRepeat,
+            ]
+        })
     }
 
     private static get dividerStyles() {
