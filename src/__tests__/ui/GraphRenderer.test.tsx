@@ -6,7 +6,7 @@ import {
     ReactFlowInstance,
     ReactFlowProvider,
 } from '@xyflow/react'
-import React from 'react'
+import React, { useState } from 'react'
 
 import FakeReactFlow, {
     lastFakeReactFlowProps,
@@ -561,6 +561,97 @@ export default class GraphRendererTest extends AbstractPackageTest {
             ),
             [this.highlightRgbColor, 'rgb(0, 0, 0)'],
             'Should highlight nodes of a graph that replaced the first!'
+        )
+    }
+
+    @test()
+    protected static async keepsNodesThatReplaceTheGraphWhileANodeIsHovered() {
+        const first = [
+            this.generateEnrichedNode('1'),
+            this.generateEnrichedNode('2'),
+        ]
+        const replaced = [...first, this.generateEnrichedNode('9')]
+
+        const Harness: React.FC = () => {
+            const [nodes, setNodes] = useState(first)
+
+            return (
+                <GraphRenderer
+                    nodes={nodes}
+                    edges={[this.generateFakeEdge('e1-2')]}
+                    onNodeMouseEnter={() => setNodes(replaced)}
+                />
+            )
+        }
+
+        setReactFlowComponent(ReactFlow)
+        this.renderWithProvider(<Harness />)
+
+        act(() => {
+            fireEvent.mouseEnter(screen.getByTestId('rf__node-1'))
+        })
+
+        assert.isTrue(
+            screen.queryByTestId('rf__node-9') !== null,
+            'Did not keep nodes that replaced the graph while a node was hovered!'
+        )
+    }
+
+    @test()
+    protected static async reportsHoverOnADecorationWithoutHighlighting() {
+        const decoration = this.generateEnrichedNode('1')
+        decoration.data.isDecoration = true
+
+        this.render({
+            useFakeReactFlow: false,
+            nodes: [decoration, this.generateEnrichedNode('2')],
+            edges: [this.generateFakeEdge('e1-2')],
+        })
+
+        act(() => {
+            fireEvent.mouseEnter(screen.getByTestId('rf__node-1'))
+        })
+
+        assert.isEqualDeep(
+            {
+                reported: this.called.onNodeMouseEnter,
+                colors: ['rf__node-1', 'rf__node-2'].map(
+                    (testId) =>
+                        window.getComputedStyle(screen.getByTestId(testId))
+                            .color
+                ),
+            },
+            { reported: true, colors: ['rgb(0, 0, 0)', 'rgb(0, 0, 0)'] },
+            'Did not report hover on a decoration without highlighting!'
+        )
+    }
+
+    @test()
+    protected static async keepsMeasuredNodeSizesWhenTheGraphIsReplaced() {
+        const { rerender } = this.render()
+
+        act(() => {
+            lastFakeReactFlowProps?.onNodesChange?.([
+                {
+                    type: 'dimensions',
+                    id: '1',
+                    dimensions: { width: 10, height: 20 },
+                },
+            ])
+        })
+        rerender(
+            <ReactFlowProvider>
+                <GraphRenderer
+                    nodes={[this.generateEnrichedNode('1')]}
+                    edges={this.edgesLengthOne}
+                />
+            </ReactFlowProvider>
+        )
+
+        assert.isEqualDeep(
+            lastFakeReactFlowProps?.nodes?.[0].measured,
+            { width: 10, height: 20 },
+            'Did not keep measured node sizes when the graph was replaced!'
         )
     }
 

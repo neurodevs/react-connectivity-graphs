@@ -217,6 +217,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                     {
                         ...placeOnArc(side, first + 0.5),
                         offsetY: (defaultNodeHeightPx - dividerHeightPx) / 2,
+                        isDecoration: true,
                         handlePosition: opposite(side),
                         sidedStyles: {
                             ...textStylesOn(side, false),
@@ -224,8 +225,15 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                         },
                         overrideStyles: {
                             height: `${dividerHeightPx}px`,
-                            backgroundImage: `linear-gradient(transparent calc(50% - 0.5px), ${dividerColor} calc(50% - 0.5px), ${dividerColor} calc(50% + 0.5px), transparent calc(50% + 0.5px))`,
-                            cursor: 'help',
+                            backgroundSize: `calc(100% - ${dividerInsetFromNodeLines}) 100%`,
+                            backgroundPosition:
+                                side == 'left' ? 'left center' : 'right center',
+                            backgroundRepeat: 'no-repeat',
+                            backgroundImage: lineThrough(
+                                isRevealingGroups
+                                    ? revealedDividerColor
+                                    : dividerColor
+                            ),
                         },
                     }
                 )
@@ -248,6 +256,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                     },
                     {
                         ...placeOnArc(side, (first + last) / 2 + 1),
+                        isDecoration: true,
                         handlePosition: opposite(side),
                         sidedStyles: textStylesOn(side, false),
                         overrideStyles: {
@@ -375,6 +384,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             overrideStyles = {},
             nodeType = 'rotatableNode',
             offsetY = 0,
+            isDecoration = false,
         } = params
 
         const individualStyles: IndividualNodeStyle = {
@@ -388,6 +398,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             style: {},
             data: {
                 id: node.id,
+                ...(isDecoration ? { isDecoration } : {}),
                 label: node.abbreviation,
                 sourcePosition: handlePosition,
                 targetPosition: handlePosition,
@@ -429,7 +440,13 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 
 export default LateralFlowGraph
 
-const dividerColor = 'rgba(136, 136, 136, 0.7)'
+const dividerColor = 'rgba(136, 136, 136, 0.3)'
+const dividerInsetFromNodeLines = '0.75rem'
+const revealedDividerColor = 'rgba(186, 237, 175, 0.8)'
+
+function lineThrough(color: string) {
+    return `linear-gradient(transparent calc(50% - 0.5px), ${color} calc(50% - 0.5px), ${color} calc(50% + 0.5px), transparent calc(50% + 0.5px))`
+}
 const groupLabelColor = '#baedaf'
 
 function isDivider(nodeId: string) {
@@ -472,6 +489,7 @@ export interface EnrichedNode extends SimpleNode {
 
 export interface EnrichedNodeData {
     id: string
+    isDecoration?: boolean
     label: string
     sourcePosition: string
     targetPosition: string
@@ -537,6 +555,7 @@ export interface EnrichNodeParams {
     sidedStyles: SidedNodeStyle
     handlePosition: string
     offsetY?: number
+    isDecoration?: boolean
     nodeType?: keyof CustomNodeTypes & string
     overrideStyles?: Partial<NodeStyle> & { [key: string]: unknown }
 }

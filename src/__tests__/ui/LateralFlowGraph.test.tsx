@@ -391,6 +391,68 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         )
     }
 
+    @test()
+    protected static async marksDividersAndLabelsAsDecorations() {
+        this.render({ ...this.groupedOptions, showsGroups: true })
+
+        assert.isTrue(
+            [...this.dividers, ...this.groupLabels].every(
+                ({ data }) => data.isDecoration === true
+            ),
+            'Did not mark dividers and labels as decorations!'
+        )
+    }
+
+    @test()
+    protected static async drawsDividersFaintlyUntilGroupsAreShown() {
+        this.render(this.groupedOptions)
+        const faint = this.dividerStyles
+
+        this.hoverNode('group-divider-2-left')
+
+        assert.isEqualDeep(
+            [faint, this.dividerStyles],
+            [
+                { line: 'rgba(136, 136, 136, 0.3)', cursor: undefined },
+                { line: 'rgba(186, 237, 175, 0.8)', cursor: undefined },
+            ],
+            'Did not draw dividers faintly until groups were shown!'
+        )
+    }
+
+    @test()
+    protected static async startsDividersOutsideTheRingOfNodeLines() {
+        this.render(this.groupedOptions)
+
+        assert.isEqualDeep(
+            this.dividers.map(({ data }) => {
+                const style = data.style as unknown as Record<string, string>
+                return [
+                    style.backgroundSize,
+                    style.backgroundPosition,
+                    style.backgroundRepeat,
+                ]
+            }),
+            [
+                ['calc(100% - 0.75rem) 100%', 'left center', 'no-repeat'],
+                ['calc(100% - 0.75rem) 100%', 'right center', 'no-repeat'],
+            ],
+            'Did not start dividers outside the ring of node lines!'
+        )
+    }
+
+    private static get dividerStyles() {
+        const style = this.dividers[0].data.style as unknown as Record<
+            string,
+            string | undefined
+        >
+
+        return {
+            line: /rgba\([^)]*\)/.exec(style.backgroundImage ?? '')?.[0],
+            cursor: style.cursor,
+        }
+    }
+
     private static hoverNode(id: string) {
         act(() => {
             lastFakeGraphRendererProps?.onNodeMouseEnter?.(

@@ -137,7 +137,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     }
 
     function setGraphAndOriginalStyles() {
-        setNodes(initialNodes)
+        setNodes((previous) => withMeasuredSizes(initialNodes, previous))
         setEdges(initialEdges)
 
         setOriginalNodeStyles()
@@ -163,20 +163,21 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     }
 
     function updateStyleOnHover() {
-        const highlightedNodes = highlightNodes()
-        const highlightedEdges = highlightEdges()
-
-        setNodes(highlightedNodes)
-        setEdges(highlightedEdges)
+        setNodes((current) => highlightNodes(current))
+        setEdges((current) => highlightEdges(current))
     }
 
-    function highlightNodes() {
-        return nodes.map((node) => {
+    function highlightNodes(current: EnrichedNode[]) {
+        return current.map((node) => {
             const shouldHighlight =
                 hoveredNodeId &&
                 (node.id === hoveredNodeId || isConnectedToHovered(node.id))
 
             const original = originalNodeStylesRef.current[node.id]
+
+            if (!original || node.data.isDecoration) {
+                return node
+            }
 
             const color = shouldHighlight ? highlightColor : original.color
             const fontSize = shouldHighlight ? '0.8rem' : '0.9rem'
@@ -216,8 +217,8 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
         )
     }
 
-    function highlightEdges() {
-        return edges.map((edge) => {
+    function highlightEdges(current: EnrichedEdge[]) {
+        return current.map((edge) => {
             const shouldHighlight =
                 edge.id === hoveredEdgeId ||
                 (hoveredNodeId &&
@@ -225,6 +226,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                         edge.target === hoveredNodeId))
 
             const original = originalEdgeStylesRef.current[edge.id]
+
+            if (!original) {
+                return edge
+            }
 
             const stroke = shouldHighlight ? highlightColor : original.stroke
 
@@ -259,6 +264,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 if (disableHoverRef.current) {
                     return
                 }
+                if (isDecoration(node)) {
+                    onNodeMouseEnter?.(event, node)
+                    return
+                }
                 if (hoveredNodeId !== nodeId) {
                     setHoveredNodeId(nodeId)
                 }
@@ -277,6 +286,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                     return
                 }
                 if (disableHoverRef.current) {
+                    return
+                }
+                if (isDecoration(node)) {
+                    onNodeMouseLeave?.(event, node)
                     return
                 }
                 if (hoveredNodeId !== null) {
@@ -320,6 +333,24 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 }
 
 export default GraphRenderer
+
+function isDecoration(node: Node) {
+    return (
+        (node.data as { isDecoration?: boolean } | undefined)?.isDecoration ===
+        true
+    )
+}
+
+function withMeasuredSizes(nodes: EnrichedNode[], previous: EnrichedNode[]) {
+    const measuredById = new Map(
+        previous.map((node) => [node.id, (node as unknown as Node).measured])
+    )
+
+    return nodes.map((node) => {
+        const measured = measuredById.get(node.id)
+        return measured ? { ...node, measured } : node
+    })
+}
 
 function isInvisible(edge: Edge) {
     return edge.style?.opacity === 0
