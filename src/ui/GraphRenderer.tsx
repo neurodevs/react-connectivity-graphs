@@ -55,7 +55,8 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     const [nodes, setNodes] = useState<EnrichedNode[]>(initialNodes)
     const [edges, setEdges] = useState<EnrichedEdge[]>(initialEdges)
     const [isLoaded, setIsLoaded] = useState(false)
-    const [hoveredId, setHoveredId] = useState<string | null>(null)
+    const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
+    const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null)
 
     const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null)
 
@@ -66,6 +67,8 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     const handleNodeClick = useCallbackNodeClick()
     const handleNodeMouseEnter = useCallbackNodeMouseEnter()
     const handleNodeMouseLeave = useCallbackNodeMouseLeave()
+    const handleEdgeMouseEnter = useCallbackEdgeMouseEnter()
+    const handleEdgeMouseLeave = useCallbackEdgeMouseLeave()
 
     useEffect(() => {
         fitViewWithPadding()
@@ -77,7 +80,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 
     useEffect(() => {
         updateStyleOnHover()
-    }, [hoveredId])
+    }, [hoveredNodeId, hoveredEdgeId])
 
     return (
         <div
@@ -93,8 +96,8 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 onNodeMouseEnter={handleNodeMouseEnter}
                 onNodeMouseLeave={handleNodeMouseLeave}
                 onEdgeClick={onEdgeClick}
-                onEdgeMouseEnter={onEdgeMouseEnter}
-                onEdgeMouseLeave={onEdgeMouseLeave}
+                onEdgeMouseEnter={handleEdgeMouseEnter}
+                onEdgeMouseLeave={handleEdgeMouseLeave}
                 onInit={setRfInstance}
                 panOnDrag={false}
                 panOnScroll={false}
@@ -123,28 +126,21 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     }
 
     function setOriginalNodeStyles() {
-        if (Object.keys(originalNodeStylesRef.current).length === 0) {
-            for (const node of nodes) {
-                const style = node.data.style
-
-                originalNodeStylesRef.current[node.id] = {
-                    color: style.color,
-                    borderColor: style.borderColor,
-                }
-            }
-        }
+        originalNodeStylesRef.current = Object.fromEntries(
+            initialNodes.map(({ id, data }) => [
+                id,
+                {
+                    color: data.style.color,
+                    borderColor: data.style.borderColor,
+                },
+            ])
+        )
     }
 
     function setOriginalEdgeStyles() {
-        if (Object.keys(originalEdgeStylesRef.current).length === 0) {
-            for (const edge of edges) {
-                const style = edge.style
-
-                originalEdgeStylesRef.current[edge.id] = {
-                    stroke: style.stroke,
-                }
-            }
-        }
+        originalEdgeStylesRef.current = Object.fromEntries(
+            initialEdges.map(({ id, style }) => [id, { stroke: style.stroke }])
+        )
     }
 
     function updateStyleOnHover() {
@@ -158,18 +154,18 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     function highlightNodes() {
         return nodes.map((node) => {
             const shouldHighlight =
-                hoveredId &&
-                (node.id === hoveredId || isConnectedToHovered(node.id))
+                hoveredNodeId &&
+                (node.id === hoveredNodeId || isConnectedToHovered(node.id))
 
             const original = originalNodeStylesRef.current[node.id]
 
             const color = shouldHighlight ? highlightColor : original.color
+            const fontSize = shouldHighlight ? '0.8rem' : '0.9rem'
+            const label = shouldHighlight ? node.label : node.abbreviation
 
             const borderColor = shouldHighlight
                 ? highlightColor
                 : original.borderColor
-
-            const fontSize = shouldHighlight ? '0.8rem' : '0.9rem'
 
             return {
                 ...node,
@@ -181,7 +177,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 },
                 data: {
                     ...node.data,
-                    label: shouldHighlight ? node.label : node.abbreviation,
+                    label,
                     style: {
                         ...node.data.style!,
                         color,
@@ -196,16 +192,18 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     function isConnectedToHovered(nodeId: string) {
         return edges.some(
             (edge) =>
-                (edge.source === hoveredId && edge.target === nodeId) ||
-                (edge.target === hoveredId && edge.source === nodeId)
+                (edge.source === hoveredNodeId && edge.target === nodeId) ||
+                (edge.target === hoveredNodeId && edge.source === nodeId)
         )
     }
 
     function highlightEdges() {
         return edges.map((edge) => {
             const shouldHighlight =
-                hoveredId &&
-                (edge.source === hoveredId || edge.target === hoveredId)
+                edge.id === hoveredEdgeId ||
+                (hoveredNodeId &&
+                    (edge.source === hoveredNodeId ||
+                        edge.target === hoveredNodeId))
 
             const original = originalEdgeStylesRef.current[edge.id]
 
@@ -242,12 +240,12 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 if (disableHoverRef.current) {
                     return
                 }
-                if (hoveredId !== nodeId) {
-                    setHoveredId(nodeId)
+                if (hoveredNodeId !== nodeId) {
+                    setHoveredNodeId(nodeId)
                 }
                 onNodeMouseEnter?.(event, node)
             },
-            [hoveredId, onNodeMouseEnter]
+            [hoveredNodeId, onNodeMouseEnter]
         )
     }
 
@@ -262,12 +260,32 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 if (disableHoverRef.current) {
                     return
                 }
-                if (hoveredId !== null) {
-                    setHoveredId(null)
+                if (hoveredNodeId !== null) {
+                    setHoveredNodeId(null)
                 }
                 onNodeMouseLeave?.(event, node)
             },
-            [hoveredId, onNodeMouseLeave]
+            [hoveredNodeId, onNodeMouseLeave]
+        )
+    }
+
+    function useCallbackEdgeMouseEnter() {
+        return useCallback(
+            (event: MouseEvent, edge: Edge) => {
+                setHoveredEdgeId(edge.id)
+                onEdgeMouseEnter?.(event, edge)
+            },
+            [onEdgeMouseEnter]
+        )
+    }
+
+    function useCallbackEdgeMouseLeave() {
+        return useCallback(
+            (event: MouseEvent, edge: Edge) => {
+                setHoveredEdgeId(null)
+                onEdgeMouseLeave?.(event, edge)
+            },
+            [onEdgeMouseLeave]
         )
     }
 

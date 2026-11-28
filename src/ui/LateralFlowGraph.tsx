@@ -11,12 +11,16 @@ export interface LateralFlowGraphProps {
     nodes: SimpleNode[]
     edges: LateralizedEdge[]
     viewPadding?: number
+    onEdgeMouseEnter?: GraphRendererProps['onEdgeMouseEnter']
+    onEdgeMouseLeave?: GraphRendererProps['onEdgeMouseLeave']
 }
 
 const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     nodes,
     edges,
     viewPadding,
+    onEdgeMouseEnter,
+    onEdgeMouseLeave,
 }) => {
     const defaultNodeWidth = '8rem'
     const defaultNodeWidthRem = 8 * 16
@@ -53,10 +57,12 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         backgroundColor: 'transparent',
     }
 
+    const graphContent = JSON.stringify({ nodes, edges })
+
     const { enrichedNodes, enrichedEdges } = useMemo(() => {
         throwIfEdgesAndZeroNodes()
         return enrichGraph()
-    }, [nodes, edges])
+    }, [graphContent])
 
     return (
         <ProviderComponent>
@@ -64,6 +70,8 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                 nodes={enrichedNodes}
                 edges={enrichedEdges}
                 viewPadding={viewPadding}
+                onEdgeMouseEnter={onEdgeMouseEnter}
+                onEdgeMouseLeave={onEdgeMouseLeave}
             />
         </ProviderComponent>
     )
@@ -111,7 +119,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             WebkitJustifyContent: flex,
         }
 
-        return nodes.map((node, idx) => {
+        return nodes.map(({ opacity, ...node }, idx) => {
             const degrees = startDegrees + degreesPerNode * (idx + 1) * sign
             const radians = (Math.PI * degrees) / 180
 
@@ -133,6 +141,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                 rotationDegrees,
                 handlePosition: oppositeSide,
                 sidedStyles,
+                overrideStyles: opacityStyleOn(side, opacity),
             })
         }) as EnrichedNode[]
     }
@@ -148,16 +157,18 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     }
 
     function mapSimpleEdges(side: 'left' | 'right') {
-        return edges.flatMap((edge) => {
+        return edges.flatMap(({ opacity, ...edge }) => {
+            const params = opacityStyleOn(side, opacity)
+
             switch (edge.side) {
                 case 'ipsilateral':
-                    return [lateralizeEdge(edge, side, side)]
+                    return [lateralizeEdge(edge, side, side, params)]
                 case 'contralateral':
-                    return [lateralizeEdge(edge, side, opposite(side))]
+                    return [lateralizeEdge(edge, side, opposite(side), params)]
                 case 'bilateral':
                     return [
-                        lateralizeEdge(edge, side, side),
-                        lateralizeEdge(edge, side, opposite(side)),
+                        lateralizeEdge(edge, side, side, params),
+                        lateralizeEdge(edge, side, opposite(side), params),
                     ]
             }
         })
@@ -166,7 +177,8 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     function lateralizeEdge(
         edge: SimpleEdge,
         sourceSide: Side,
-        targetSide: Side
+        targetSide: Side,
+        params?: EnrichEdgeParams
     ) {
         const id = `${edge.id}-${sourceSide}-${targetSide}`
         const sourceId = `${edge.source}-${sourceSide}`
@@ -179,7 +191,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             target: targetId,
         }
 
-        return enrichEdge(lateralizedEdge)
+        return enrichEdge(lateralizedEdge, params)
     }
 
     function getMidlineNodes() {
@@ -276,6 +288,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             type = 'default',
             stroke = 'lightgray',
             strokeWidth = 1.5,
+            opacity,
         } = params || {}
 
         return {
@@ -285,6 +298,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             style: {
                 strokeWidth,
                 stroke,
+                ...(opacity === undefined ? {} : { opacity }),
             },
         } satisfies EnrichedEdge
     }
@@ -295,6 +309,11 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 }
 
 export default LateralFlowGraph
+
+function opacityStyleOn(side: Side, opacity: SimpleNode['opacity']) {
+    const sidedOpacity = typeof opacity === 'object' ? opacity[side] : opacity
+    return sidedOpacity === undefined ? {} : { opacity: sidedOpacity }
+}
 
 export interface EnrichedGraph {
     enrichedNodes: EnrichedNode[]
@@ -333,6 +352,7 @@ export interface BaseNodeStyle {
     borderStyle: string
     borderColor: string
     backgroundColor: string
+    opacity?: number
 }
 
 export interface SidedNodeStyle {
@@ -360,6 +380,7 @@ export interface EnrichedEdge extends SimpleEdge {
 export interface EnrichedEdgeStyle {
     stroke: string
     strokeWidth: number
+    opacity?: number
 }
 
 export type Side = 'left' | 'right'
@@ -379,6 +400,7 @@ export interface EnrichEdgeParams {
     type?: string
     stroke?: string
     strokeWidth?: number
+    opacity?: number
 }
 
 // For test doubles

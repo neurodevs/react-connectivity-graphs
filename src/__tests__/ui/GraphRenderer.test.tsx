@@ -1,6 +1,11 @@
 import { test, assert } from '@neurodevs/node-tdd'
 import { act, fireEvent, screen } from '@testing-library/react'
-import { ReactFlow, ReactFlowInstance, ReactFlowProvider } from '@xyflow/react'
+import {
+    Edge,
+    ReactFlow,
+    ReactFlowInstance,
+    ReactFlowProvider,
+} from '@xyflow/react'
 import React from 'react'
 
 import FakeReactFlow, {
@@ -83,8 +88,8 @@ export default class GraphRendererTest extends AbstractPackageTest {
         assert.isEqualDeep(
             { nodes, edges, nodeTypes },
             {
-                nodes: this.oneFakeNodes,
-                edges: this.oneFakeEdges,
+                nodes: this.nodesLengthOne,
+                edges: this.edgesLengthOne,
                 nodeTypes: this.nodeTypes,
             },
             'Passed incorrect props to ReactFlow!'
@@ -135,7 +140,7 @@ export default class GraphRendererTest extends AbstractPackageTest {
             const { callback, name } = cb
 
             // @ts-ignore
-            callback?.({}, this.oneFakeEdges[0])
+            callback?.({}, this.edgesLengthOne[0])
 
             assert.isTruthy(
                 this.called[name as keyof WasCalledByCallbacks],
@@ -486,52 +491,97 @@ export default class GraphRendererTest extends AbstractPackageTest {
         )
     }
 
-    private static async simulateRfInstance() {
-        const fake = new FakeReactFlowInstance()
+    @test()
+    protected static async highlightsHoveredEdge() {
+        this.renderHoverFirstEdge()
 
-        const { onInit } = lastFakeReactFlowProps ?? {}
-        onInit?.(fake as ReactFlowInstance)
-        await this.waitFiveMs()
-
-        return fake
+        assert.isEqual(
+            this.renderedEdgeStroke('e1-2'),
+            this.highlightStrColor,
+            'Should highlight the hovered edge!'
+        )
     }
 
-    private static renderWithMidlineNodes() {
-        this.generateMidlineNodes()
+    @test()
+    protected static async callsOnEdgeMouseEnterWhenHighlighting() {
+        this.renderHoverFirstEdge()
 
-        setReactFlowComponent(ReactFlow)
-
-        this.renderWithProvider(
-            <GraphRenderer
-                nodes={[...this.threeFakeNodes, ...this.midlineNodes]}
-                edges={this.oneFakeEdges}
-                onNodeMouseEnter={this.onNodeMouseEnter}
-                onNodeMouseLeave={this.onNodeMouseLeave}
-            />
+        assert.isTrue(
+            this.called.onEdgeMouseEnter,
+            'Should still call onEdgeMouseEnter when highlighting!'
         )
-
-        const midlineTop = screen.getByTestId(
-            `rf__node-${this.midlineNodes[0].id}`
-        )
-        const midlineBottom = screen.getByTestId(
-            `rf__node-${this.midlineNodes[1].id}`
-        )
-
-        return {
-            midlineTop,
-            midlineBottom,
-        }
     }
 
-    private static generateMidlineNodes() {
-        // Undesirable coupling with LateralGraphStylizer
-        const id1 = 'bottom-midline'
-        const id2 = 'top-midline'
+    @test()
+    protected static async restoresEdgeAfterMouseLeave() {
+        this.renderHoverFirstEdge()
 
-        const midlineNode1 = this.generateEnrichedNode(id1)
-        const midlineNode2 = this.generateEnrichedNode(id2)
+        act(() => {
+            lastFakeReactFlowProps?.onEdgeMouseLeave?.(
+                {} as React.MouseEvent,
+                this.edgesLengthOne[0] as unknown as Edge
+            )
+        })
 
-        this.midlineNodes = [midlineNode1, midlineNode2]
+        assert.isEqual(
+            this.renderedEdgeStroke('e1-2'),
+            'black',
+            'Should restore the edge after mouse leave!'
+        )
+    }
+
+    @test()
+    protected static async highlightsNodesOfAGraphThatReplacedTheFirst() {
+        const { rerender } = this.render({ useFakeReactFlow: false })
+
+        rerender(
+            <ReactFlowProvider>
+                <GraphRenderer
+                    nodes={[
+                        this.generateEnrichedNode('7'),
+                        this.generateEnrichedNode('8'),
+                        this.generateEnrichedNode('9'),
+                    ]}
+                    edges={[this.generateFakeEdge('e7-8')]}
+                />
+            </ReactFlowProvider>
+        )
+
+        act(() => {
+            fireEvent.mouseEnter(screen.getByTestId('rf__node-7'))
+        })
+
+        assert.isEqualDeep(
+            ['rf__node-8', 'rf__node-9'].map(
+                (testId) =>
+                    window.getComputedStyle(screen.getByTestId(testId)).color
+            ),
+            [this.highlightRgbColor, 'rgb(0, 0, 0)'],
+            'Should highlight nodes of a graph that replaced the first!'
+        )
+    }
+
+    private static renderHoverFirstEdge() {
+        this.render()
+
+        const firstEdge = this.edgesLengthOne[0]
+        this.hoverEdge(firstEdge)
+    }
+
+    private static hoverEdge(edge: EnrichedEdge) {
+        act(() => {
+            lastFakeReactFlowProps?.onEdgeMouseEnter?.(
+                {} as React.MouseEvent,
+                edge as unknown as Edge
+            )
+        })
+    }
+
+    private static renderedEdgeStroke(edgeId: string) {
+        return (
+            lastFakeReactFlowProps?.edges?.find(({ id }) => id === edgeId)
+                ?.style as { stroke?: string } | undefined
+        )?.stroke
     }
 
     private static createRenderer() {
@@ -588,6 +638,44 @@ export default class GraphRendererTest extends AbstractPackageTest {
         return renderedNode
     }
 
+    private static renderWithMidlineNodes() {
+        this.generateMidlineNodes()
+
+        setReactFlowComponent(ReactFlow)
+
+        this.renderWithProvider(
+            <GraphRenderer
+                nodes={[...this.threeFakeNodes, ...this.midlineNodes]}
+                edges={this.edgesLengthOne}
+                onNodeMouseEnter={this.onNodeMouseEnter}
+                onNodeMouseLeave={this.onNodeMouseLeave}
+            />
+        )
+
+        const midlineTop = screen.getByTestId(
+            `rf__node-${this.midlineNodes[0].id}`
+        )
+        const midlineBottom = screen.getByTestId(
+            `rf__node-${this.midlineNodes[1].id}`
+        )
+
+        return {
+            midlineTop,
+            midlineBottom,
+        }
+    }
+
+    private static generateMidlineNodes() {
+        // Undesirable coupling with LateralGraphStylizer
+        const id1 = 'bottom-midline'
+        const id2 = 'top-midline'
+
+        const midlineNode1 = this.generateEnrichedNode(id1)
+        const midlineNode2 = this.generateEnrichedNode(id2)
+
+        this.midlineNodes = [midlineNode1, midlineNode2]
+    }
+
     private static fireMouseLeave(renderedNode: HTMLElement) {
         act(() => {
             fireEvent.mouseLeave(renderedNode)
@@ -623,9 +711,11 @@ export default class GraphRendererTest extends AbstractPackageTest {
         preformattedNode: PreformattedNode,
     }
 
-    private static oneFakeNodes: EnrichedNode[] = [this.generateEnrichedNode()]
+    private static nodesLengthOne: EnrichedNode[] = [
+        this.generateEnrichedNode(),
+    ]
 
-    private static twoFakeNodes: EnrichedNode[] = [
+    private static nodesLengthTwo: EnrichedNode[] = [
         this.generateEnrichedNode(),
         this.generateEnrichedNode('2'),
     ]
@@ -643,15 +733,25 @@ export default class GraphRendererTest extends AbstractPackageTest {
         } as EnrichedEdge
     }
 
-    private static oneFakeEdges: EnrichedEdge[] = [this.generateFakeEdge()]
+    private static edgesLengthOne: EnrichedEdge[] = [this.generateFakeEdge()]
 
-    private static twoFakeEdges: EnrichedEdge[] = [
+    private static edgesLengthTwo: EnrichedEdge[] = [
         this.generateFakeEdge(),
         this.generateFakeEdge('e2-1'),
     ]
 
     private static async waitFiveMs() {
         await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+
+    private static async simulateRfInstance() {
+        const fake = new FakeReactFlowInstance()
+
+        const { onInit } = lastFakeReactFlowProps ?? {}
+        onInit?.(fake as ReactFlowInstance)
+        await this.waitFiveMs()
+
+        return fake
     }
 
     private static render(options?: RenderOptions) {
@@ -670,8 +770,8 @@ export default class GraphRendererTest extends AbstractPackageTest {
 
         return this.renderWithProvider(
             <GraphRenderer
-                nodes={nodes ?? this.oneFakeNodes}
-                edges={edges ?? this.oneFakeEdges}
+                nodes={nodes ?? this.nodesLengthOne}
+                edges={edges ?? this.edgesLengthOne}
                 onNodeClick={this.onNodeClick}
                 onNodeMouseEnter={this.onNodeMouseEnter}
                 onNodeMouseLeave={this.onNodeMouseLeave}
@@ -695,8 +795,8 @@ export default class GraphRendererTest extends AbstractPackageTest {
         rerender?.(
             <ReactFlowProvider>
                 <GraphRenderer
-                    nodes={nodes ?? this.twoFakeNodes}
-                    edges={edges ?? this.twoFakeEdges}
+                    nodes={nodes ?? this.nodesLengthTwo}
+                    edges={edges ?? this.edgesLengthTwo}
                 />
             </ReactFlowProvider>
         )

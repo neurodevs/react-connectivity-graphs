@@ -2,12 +2,14 @@ export interface SimpleNode {
     id: string
     label: string
     abbreviation: string
+    opacity?: number | { left: number; right: number }
 }
 
 export interface SimpleEdge {
     id: string
     source: string
     target: string
+    opacity?: number | { left: number; right: number }
 }
 
 export interface LateralizedEdge extends SimpleEdge {

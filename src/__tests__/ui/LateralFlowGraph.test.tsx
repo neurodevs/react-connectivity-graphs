@@ -41,8 +41,8 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
-    protected static async createsLateralFlowGraphInstance() {
-        assert.isTruthy(this.result, 'Should create an instance!')
+    protected static async createsInstance() {
+        assert.isTruthy(this.result, 'Did not create an instance!')
     }
 
     @test()
@@ -54,7 +54,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             this.render({ nodes: zeroNodes, edges: oneEdge })
         })
 
-        assert.isTruthy(err, 'Should throw an error!')
+        assert.isTruthy(err, 'Did not throw an error on edges without nodes!')
     }
 
     @test()
@@ -64,7 +64,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqualDeep(
             { nodes, edges },
             { nodes: this.enrichedNodes, edges: this.enrichedEdges },
-            'Should pass enriched graph to GraphRenderer!'
+            'Did not pass enriched graph to GraphRenderer!'
         )
     }
 
@@ -72,7 +72,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     protected static async rendersWithProviderComponent() {
         assert.isTrue(
             providerWasCreated,
-            'Should render with ReactFlowProvider!'
+            'Did not render with ReactFlowProvider!'
         )
     }
 
@@ -85,9 +85,142 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqual(
             lastFakeGraphRendererProps?.viewPadding,
             viewPadding,
-            'Should pass viewPadding'
+            'Did not pass viewPadding!'
         )
     }
+
+    @test()
+    protected static async passesEdgeHoverCallbacksToGraphRenderer() {
+        const onEdgeMouseEnter = () => {}
+        const onEdgeMouseLeave = () => {}
+
+        this.render({ ...this.options, onEdgeMouseEnter, onEdgeMouseLeave })
+
+        assert.isTrue(
+            lastFakeGraphRendererProps?.onEdgeMouseEnter === onEdgeMouseEnter &&
+                lastFakeGraphRendererProps?.onEdgeMouseLeave ===
+                    onEdgeMouseLeave,
+            'Did not pass edge hover callbacks to GraphRenderer!'
+        )
+    }
+
+    @test()
+    protected static async dimsNodesOnBothSides() {
+        this.render({
+            nodes: this.simpleNodes.map((node) => ({
+                ...node,
+                opacity: this.dimmedOpacity,
+            })),
+            edges: this.lateralizedEdges,
+        })
+
+        assert.isEqualDeep(
+            lastFakeGraphRendererProps?.nodes,
+            [
+                ...this.mapSimpleNodes('left', true),
+                ...this.mapSimpleNodes('right', true),
+                ...this.midlineNodes,
+            ],
+            'Did not dim nodes on both sides!'
+        )
+    }
+
+    @test()
+    protected static async dimsNodesPerSide() {
+        const [node] = this.simpleNodes
+
+        this.render({
+            nodes: [
+                { ...node, opacity: { left: this.dimmedOpacity, right: 1 } },
+            ],
+            edges: [],
+        })
+
+        assert.isEqualDeep(
+            [`${node.id}-left`, `${node.id}-right`].map(
+                (id) => this.renderedNode(id)?.data.style.opacity
+            ),
+            [this.dimmedOpacity, 1],
+            'Did not dim nodes per side!'
+        )
+    }
+
+    @test()
+    protected static async dimsEdgesOnBothSides() {
+        this.render({
+            nodes: this.simpleNodes,
+            edges: this.lateralizedEdges.map((edge) => ({
+                ...edge,
+                opacity: this.dimmedOpacity,
+            })),
+        })
+
+        assert.isEqualDeep(
+            lastFakeGraphRendererProps?.edges,
+            [
+                ...this.mapSimpleEdges('left', true),
+                ...this.mapSimpleEdges('right', true),
+                this.enrichEdge(
+                    this.verticalMidlineEdge,
+                    this.enrichEdgeParams
+                ),
+            ],
+            'Did not dim edges on both sides!'
+        )
+    }
+
+    @test()
+    protected static async dimsEdgesPerSourceSide() {
+        const [edge] = this.lateralizedEdges
+
+        this.render({
+            nodes: this.simpleNodes,
+            edges: [
+                {
+                    ...edge,
+                    side: 'contralateral',
+                    opacity: { left: 0, right: 1 },
+                },
+            ],
+        })
+
+        assert.isEqualDeep(
+            [`${edge.id}-left-right`, `${edge.id}-right-left`].map(
+                (id) => this.renderedEdge(id)?.style.opacity
+            ),
+            [0, 1],
+            'Did not dim edges per source side!'
+        )
+    }
+
+    @test()
+    protected static async keepsTheEnrichedGraphForEqualContent() {
+        const { rerender } = this.render()
+        const enrichedBefore = lastFakeGraphRendererProps
+
+        rerender(
+            <LateralFlowGraph
+                nodes={this.simpleNodes.map((node) => ({ ...node }))}
+                edges={this.lateralizedEdges.map((edge) => ({ ...edge }))}
+            />
+        )
+
+        assert.isTrue(
+            lastFakeGraphRendererProps?.nodes === enrichedBefore?.nodes &&
+                lastFakeGraphRendererProps?.edges === enrichedBefore?.edges,
+            'Did not keep the enriched graph for equal content!'
+        )
+    }
+
+    private static renderedNode(id: string) {
+        return lastFakeGraphRendererProps?.nodes.find((node) => node.id === id)
+    }
+
+    private static renderedEdge(id: string) {
+        return lastFakeGraphRendererProps?.edges.find((edge) => edge.id === id)
+    }
+
+    private static readonly dimmedOpacity = 0.25
 
     private static get options() {
         return {
@@ -107,7 +240,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         ]
     }
 
-    private static mapSimpleNodes(side: 'left' | 'right' = 'left') {
+    private static mapSimpleNodes(
+        side: 'left' | 'right' = 'left',
+        isDimmed = false
+    ) {
         const onLeftSide = side == 'left'
 
         const invertedSide = onLeftSide ? 'right' : 'left'
@@ -158,6 +294,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                         justifyContent: flex,
                         WebkitJustifyContent: flex,
                         transform: `translateX(${positionX.toFixed(1)}px) translateY(${positionY.toFixed(1)}px) rotate(${onLeftSide ? degrees + 180 : degrees}deg)`,
+                        ...(isDimmed ? { opacity: this.dimmedOpacity } : {}),
                     },
                 },
             }
@@ -290,19 +427,31 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         ]
     }
 
-    private static mapSimpleEdges(side: 'left' | 'right') {
+    private static mapSimpleEdges(side: 'left' | 'right', isDimmed = false) {
+        const params = isDimmed ? { opacity: this.dimmedOpacity } : undefined
+
         return this.lateralizedEdges.flatMap((edge) => {
             switch (edge.side) {
                 case 'ipsilateral':
-                    return [this.lateralizeEdge(edge, side, side)]
+                    return [this.lateralizeEdge(edge, side, side, params)]
                 case 'contralateral':
                     return [
-                        this.lateralizeEdge(edge, side, this.opposite(side)),
+                        this.lateralizeEdge(
+                            edge,
+                            side,
+                            this.opposite(side),
+                            params
+                        ),
                     ]
                 case 'bilateral':
                     return [
-                        this.lateralizeEdge(edge, side, side),
-                        this.lateralizeEdge(edge, side, this.opposite(side)),
+                        this.lateralizeEdge(edge, side, side, params),
+                        this.lateralizeEdge(
+                            edge,
+                            side,
+                            this.opposite(side),
+                            params
+                        ),
                     ]
             }
         })
@@ -311,7 +460,8 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     private static lateralizeEdge(
         edge: SimpleEdge,
         sourceSide: Side,
-        targetSide: Side
+        targetSide: Side,
+        params?: EnrichEdgeParams
     ) {
         const id = `${edge.id}-${sourceSide}-${targetSide}`
         const sourceId = `${edge.source}-${sourceSide}`
@@ -324,7 +474,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             target: targetId,
         }
 
-        return this.enrichEdge(lateralizedEdge)
+        return this.enrichEdge(lateralizedEdge, params)
     }
 
     private static enrichEdge(edge: SimpleEdge, params?: EnrichEdgeParams) {
@@ -333,6 +483,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             type = 'default',
             stroke = 'lightgray',
             strokeWidth = 1.5,
+            opacity,
         } = params || {}
 
         return {
@@ -342,6 +493,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             style: {
                 stroke,
                 strokeWidth,
+                ...(opacity === undefined ? {} : { opacity }),
             },
         } as EnrichedEdge
     }
