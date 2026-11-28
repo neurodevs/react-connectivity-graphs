@@ -272,6 +272,9 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     function useCallbackEdgeMouseEnter() {
         return useCallback(
             (event: MouseEvent, edge: Edge) => {
+                if (isInvisible(edge)) {
+                    return
+                }
                 setHoveredEdgeId(edge.id)
                 onEdgeMouseEnter?.(event, edge)
             },
@@ -282,6 +285,9 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     function useCallbackEdgeMouseLeave() {
         return useCallback(
             (event: MouseEvent, edge: Edge) => {
+                if (isInvisible(edge)) {
+                    return
+                }
                 setHoveredEdgeId(null)
                 onEdgeMouseLeave?.(event, edge)
             },
@@ -295,6 +301,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 }
 
 export default GraphRenderer
+
+function isInvisible(edge: Edge) {
+    return edge.style?.opacity === 0
+}
 
 export interface CustomNodeTypes extends NodeTypes {
     rotatableNode: typeof RotatableNode

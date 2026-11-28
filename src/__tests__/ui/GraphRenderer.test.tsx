@@ -423,11 +423,7 @@ export default class GraphRendererTest extends AbstractPackageTest {
 
         const fakeRfInstance = new FakeReactFlowInstance()
 
-        onInit?.(fakeRfInstance as ReactFlowInstance)
-
-        await new Promise((resolve) => setTimeout(resolve, 5))
-
-        this.rerender()
+        await this.initWith(fakeRfInstance)
 
         assert.isEqualDeep(
             fakeRfInstance.passedFitViewOptions,
@@ -568,9 +564,49 @@ export default class GraphRendererTest extends AbstractPackageTest {
         this.hoverEdge(firstEdge)
     }
 
+    @test()
+    protected static async doesNotHighlightInvisibleEdgeOnHover() {
+        this.render({ edges: [this.invisibleEdge] })
+
+        this.hoverEdge(this.invisibleEdge)
+
+        assert.isEqual(
+            this.renderedEdgeStroke('e1-2'),
+            'black',
+            'Highlighted an invisible edge on hover!'
+        )
+    }
+
+    @test()
+    protected static async doesNotCallEdgeHoverCallbacksForInvisibleEdge() {
+        this.render({ edges: [this.invisibleEdge] })
+
+        this.hoverEdge(this.invisibleEdge)
+        this.leaveEdge(this.invisibleEdge)
+
+        assert.isFalse(
+            this.called.onEdgeMouseEnter || this.called.onEdgeMouseLeave,
+            'Called edge hover callbacks for an invisible edge!'
+        )
+    }
+
+    private static get invisibleEdge() {
+        const edge = this.generateFakeEdge()
+        return { ...edge, style: { ...edge.style, opacity: 0 } }
+    }
+
     private static hoverEdge(edge: EnrichedEdge) {
         act(() => {
             lastFakeReactFlowProps?.onEdgeMouseEnter?.(
+                {} as React.MouseEvent,
+                edge as unknown as Edge
+            )
+        })
+    }
+
+    private static leaveEdge(edge: EnrichedEdge) {
+        act(() => {
+            lastFakeReactFlowProps?.onEdgeMouseLeave?.(
                 {} as React.MouseEvent,
                 edge as unknown as Edge
             )
@@ -747,11 +783,21 @@ export default class GraphRendererTest extends AbstractPackageTest {
     private static async simulateRfInstance() {
         const fake = new FakeReactFlowInstance()
 
-        const { onInit } = lastFakeReactFlowProps ?? {}
-        onInit?.(fake as ReactFlowInstance)
-        await this.waitFiveMs()
+        await this.initWith(fake)
 
         return fake
+    }
+
+    private static async initWith(instance: FakeReactFlowInstance) {
+        act(() => {
+            lastFakeReactFlowProps?.onInit?.(
+                instance as unknown as ReactFlowInstance
+            )
+        })
+
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0))
+        })
     }
 
     private static render(options?: RenderOptions) {
