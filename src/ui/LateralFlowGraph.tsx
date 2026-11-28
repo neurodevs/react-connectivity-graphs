@@ -1,6 +1,6 @@
 import { EdgeMarker, MarkerType, ReactFlowProvider } from '@xyflow/react'
 
-import React, { useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
 import { LateralizedEdge, SimpleEdge, SimpleNode } from '../types.js'
 import GraphRenderer, {
     CustomNodeTypes,
@@ -11,6 +11,7 @@ export interface LateralFlowGraphProps {
     nodes: SimpleNode[]
     edges: LateralizedEdge[]
     viewPadding?: number
+    showsGroups?: boolean
     onEdgeMouseEnter?: GraphRendererProps['onEdgeMouseEnter']
     onEdgeMouseLeave?: GraphRendererProps['onEdgeMouseLeave']
 }
@@ -19,10 +20,18 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     nodes,
     edges,
     viewPadding,
+    showsGroups = false,
     onEdgeMouseEnter,
     onEdgeMouseLeave,
 }) => {
+    const [isDividerHovered, setIsDividerHovered] = useState(false)
+    const isRevealingGroups = showsGroups || isDividerHovered
+
     const defaultNodeWidth = '8rem'
+    const defaultNodeHeightPx = 2.2 * 16
+    const dividerHeightPx = 0.6 * 16
+    const revealedNodeOpacity = 0.2
+    const revealedEdgeOpacity = 0.1
     const defaultNodeWidthRem = 8 * 16
     const gapDegrees = 40
 
@@ -62,7 +71,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     const { enrichedNodes, enrichedEdges } = useMemo(() => {
         throwIfEdgesAndZeroNodes()
         return enrichGraph()
-    }, [graphContent])
+    }, [graphContent, isRevealingGroups])
 
     return (
         <ProviderComponent>
@@ -70,6 +79,16 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                 nodes={enrichedNodes}
                 edges={enrichedEdges}
                 viewPadding={viewPadding}
+                onNodeMouseEnter={(_, node) => {
+                    if (isDivider(node.id)) {
+                        setIsDividerHovered(true)
+                    }
+                }}
+                onNodeMouseLeave={(_, node) => {
+                    if (isDivider(node.id)) {
+                        setIsDividerHovered(false)
+                    }
+                }}
                 onEdgeMouseEnter={onEdgeMouseEnter}
                 onEdgeMouseLeave={onEdgeMouseLeave}
             />
@@ -87,6 +106,11 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             enrichedNodes: [
                 ...mapSimpleNodes('left'),
                 ...mapSimpleNodes('right'),
+                ...getGroupDividers('left'),
+                ...getGroupDividers('right'),
+                ...(isRevealingGroups
+                    ? [...getGroupLabels('left'), ...getGroupLabels('right')]
+                    : []),
                 ...getMidlineNodes(),
             ],
             enrichedEdges: [
@@ -100,8 +124,27 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     }
 
     function mapSimpleNodes(side: 'left' | 'right') {
+        return nodes.map(({ opacity, group: _group, ...node }, idx) => {
+            const sidedId = `${node.id}-${side}`
+
+            const lateralizedNode = {
+                ...node,
+                id: sidedId,
+            }
+
+            return enrichNode(lateralizedNode, {
+                ...placeOnArc(side, idx + 1),
+                handlePosition: opposite(side),
+                sidedStyles: textStylesOn(side),
+                overrideStyles: isRevealingGroups
+                    ? { opacity: revealedNodeOpacity }
+                    : opacityStyleOn(side, opacity),
+            })
+        }) as EnrichedNode[]
+    }
+
+    function placeOnArc(side: Side, step: number) {
         const onLeftSide = side == 'left'
-        const oppositeSide = opposite(side)
         const sign = onLeftSide ? 1 : -1
 
         const degreesAtBottom = 90
@@ -111,41 +154,110 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 
         const radius = computeRadius(nodes.length)
 
+        const degrees = startDegrees + degreesPerNode * step * sign
+        const radians = (Math.PI * degrees) / 180
+
+        return {
+            positionX: radius * Math.cos(radians) + 4,
+            positionY: radius * Math.sin(radians) + 4,
+            rotationDegrees: onLeftSide ? degrees + 180 : degrees,
+        }
+    }
+
+    function textStylesOn(side: Side, hasBorder = true) {
+        const onLeftSide = side == 'left'
         const flex = onLeftSide ? 'flex-end' : 'flex-start'
 
-        const sidedStyles = {
-            borderWidth: `0 ${onLeftSide ? '1.5px' : 0} 0 ${onLeftSide ? 0 : '1.5px'}`,
+        return {
+            borderWidth: hasBorder
+                ? `0 ${onLeftSide ? '1.5px' : 0} 0 ${onLeftSide ? 0 : '1.5px'}`
+                : '0',
             padding: '0.5rem',
             textAlign: onLeftSide ? 'right' : 'left',
             justifyContent: flex,
             WebkitJustifyContent: flex,
         }
+    }
 
-        return nodes.map(({ opacity, ...node }, idx) => {
-            const degrees = startDegrees + degreesPerNode * (idx + 1) * sign
-            const radians = (Math.PI * degrees) / 180
+    function groupRuns() {
+        return nodes.reduce<{ group?: string; first: number; last: number }[]>(
+            (runs, { group }, idx) => {
+                const current = runs.at(-1)
 
-            const positionX = radius * Math.cos(radians) + 4
-            const positionY = radius * Math.sin(radians) + 4
+                if (current && current.group === group) {
+                    current.last = idx
+                } else {
+                    runs.push({ group, first: idx, last: idx })
+                }
 
-            const rotationDegrees = onLeftSide ? degrees + 180 : degrees
+                return runs
+            },
+            []
+        )
+    }
 
-            const sidedId = `${node.id}-${side}`
+    function hasGroups() {
+        return nodes.some(({ group }) => group !== undefined)
+    }
 
-            const lateralizedNode = {
-                ...node,
-                id: sidedId,
-            }
+    function getGroupDividers(side: Side) {
+        if (!hasGroups()) {
+            return []
+        }
 
-            return enrichNode(lateralizedNode, {
-                positionX,
-                positionY,
-                rotationDegrees,
-                handlePosition: oppositeSide,
-                sidedStyles,
-                overrideStyles: opacityStyleOn(side, opacity),
-            })
-        }) as EnrichedNode[]
+        return groupRuns()
+            .slice(1)
+            .map(({ first }) =>
+                enrichNode(
+                    {
+                        id: `group-divider-${first}-${side}`,
+                        label: '',
+                        abbreviation: '',
+                    },
+                    {
+                        ...placeOnArc(side, first + 0.5),
+                        offsetY: (defaultNodeHeightPx - dividerHeightPx) / 2,
+                        handlePosition: opposite(side),
+                        sidedStyles: {
+                            ...textStylesOn(side, false),
+                            padding: '0',
+                        },
+                        overrideStyles: {
+                            height: `${dividerHeightPx}px`,
+                            backgroundImage: `linear-gradient(transparent calc(50% - 0.5px), ${dividerColor} calc(50% - 0.5px), ${dividerColor} calc(50% + 0.5px), transparent calc(50% + 0.5px))`,
+                            cursor: 'help',
+                        },
+                    }
+                )
+            )
+    }
+
+    function getGroupLabels(side: Side) {
+        if (!hasGroups()) {
+            return []
+        }
+
+        return groupRuns()
+            .filter(({ group }) => group !== undefined)
+            .map(({ group, first, last }) =>
+                enrichNode(
+                    {
+                        id: `group-label-${first}-${side}`,
+                        label: group!,
+                        abbreviation: group!,
+                    },
+                    {
+                        ...placeOnArc(side, (first + last) / 2 + 1),
+                        handlePosition: opposite(side),
+                        sidedStyles: textStylesOn(side, false),
+                        overrideStyles: {
+                            color: groupLabelColor,
+                            fontWeight: 400,
+                            whiteSpace: 'nowrap',
+                        },
+                    }
+                )
+            )
     }
 
     function computeRadius(numNodes: number) {
@@ -160,7 +272,11 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 
     function mapSimpleEdges(side: 'left' | 'right') {
         return edges.flatMap(({ opacity, ...edge }) => {
-            const params = opacityStyleOn(side, opacity)
+            const ownOpacity = opacityStyleOn(side, opacity)
+            const params =
+                isRevealingGroups && ownOpacity.opacity !== 0
+                    ? { opacity: revealedEdgeOpacity }
+                    : ownOpacity
 
             switch (edge.side) {
                 case 'ipsilateral':
@@ -258,10 +374,11 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             sidedStyles,
             overrideStyles = {},
             nodeType = 'rotatableNode',
+            offsetY = 0,
         } = params
 
         const individualStyles: IndividualNodeStyle = {
-            transform: `translateX(${positionX.toFixed(1)}px) translateY(${positionY.toFixed(1)}px) rotate(${rotationDegrees}deg)`,
+            transform: `translateX(${positionX.toFixed(1)}px) translateY(${(positionY + offsetY).toFixed(1)}px) rotate(${rotationDegrees}deg)`,
         }
 
         return {
@@ -311,6 +428,13 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 }
 
 export default LateralFlowGraph
+
+const dividerColor = 'rgba(136, 136, 136, 0.7)'
+const groupLabelColor = '#baedaf'
+
+function isDivider(nodeId: string) {
+    return nodeId.startsWith('group-divider-')
+}
 
 function withReciprocalCurves(edges: EnrichedEdge[]) {
     const drawn = new Set(
@@ -376,6 +500,7 @@ export interface BaseNodeStyle {
 
 export interface SidedNodeStyle {
     borderWidth: string
+    padding?: string
     textAlign: string
     justifyContent: string
     WebkitJustifyContent: string
@@ -411,8 +536,9 @@ export interface EnrichNodeParams {
     rotationDegrees: number
     sidedStyles: SidedNodeStyle
     handlePosition: string
-    overrideStyles?: Partial<NodeStyle>
+    offsetY?: number
     nodeType?: keyof CustomNodeTypes & string
+    overrideStyles?: Partial<NodeStyle> & { [key: string]: unknown }
 }
 
 export interface EnrichEdgeParams {

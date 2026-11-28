@@ -3,6 +3,7 @@ export interface SimpleNode {
     label: string
     abbreviation: string
     opacity?: number | { left: number; right: number }
+    group?: string
 }
 
 export interface SimpleEdge {

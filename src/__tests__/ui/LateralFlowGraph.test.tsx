@@ -1,6 +1,7 @@
 import { test, assert } from '@neurodevs/node-tdd'
-import { render, RenderResult } from '@testing-library/react'
-import { MarkerType } from '@xyflow/react'
+import { act, render, RenderResult } from '@testing-library/react'
+import { MarkerType, Node } from '@xyflow/react'
+import React from 'react'
 
 import FakeGraphRenderer, {
     lastFakeGraphRendererProps,
@@ -258,6 +259,187 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                 lastFakeGraphRendererProps?.edges === enrichedBefore?.edges,
             'Did not keep the enriched graph for equal content!'
         )
+    }
+
+    @test()
+    protected static async drawsADividerBetweenGroupsOnEachSide() {
+        this.render(this.groupedOptions)
+
+        assert.isEqualDeep(
+            this.dividers.map(({ id, data }) => [
+                id,
+                data.label,
+                this.rotationOf(data.style.transform),
+            ]),
+            [
+                ['group-divider-2-left', '', 377.5],
+                ['group-divider-2-right', '', -17.5],
+            ],
+            'Did not draw a divider between groups on each side!'
+        )
+    }
+
+    @test()
+    protected static async drawsNoDividersWithoutGroups() {
+        assert.isEqual(this.dividers.length, 0, 'Drew dividers without groups!')
+    }
+
+    @test()
+    protected static async leavesGroupsUnlabelledAtFirst() {
+        this.render(this.groupedOptions)
+
+        assert.isEqual(
+            this.groupLabels.length,
+            0,
+            'Labelled groups before a divider was hovered!'
+        )
+    }
+
+    @test()
+    protected static async labelsEachGroupWhileADividerIsHovered() {
+        this.render(this.groupedOptions)
+
+        this.hoverNode('group-divider-2-left')
+
+        assert.isEqualDeep(
+            this.groupLabels.map(({ id, data }) => [
+                id,
+                data.label,
+                this.rotationOf(data.style.transform),
+            ]),
+            [
+                ['group-label-0-left', 'Group A', 342.5],
+                ['group-label-2-left', 'Group B', 395],
+                ['group-label-0-right', 'Group A', 17.5],
+                ['group-label-2-right', 'Group B', -35],
+            ],
+            'Did not label each group while a divider was hovered!'
+        )
+    }
+
+    @test()
+    protected static async dimsTheGraphWhileGroupsAreLabelled() {
+        this.render(this.groupedOptions)
+
+        this.hoverNode('group-divider-2-right')
+
+        assert.isEqualDeep(
+            {
+                nodes: this.groupedNodeOpacities,
+                edges: lastFakeGraphRendererProps?.edges
+                    .filter(({ id }) => id !== 'vertical-midline')
+                    .map(({ style }) => style.opacity),
+            },
+            {
+                nodes: [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
+                edges: [0.1, 0, 0.1, 0],
+            },
+            'Did not dim the graph while groups were labelled!'
+        )
+    }
+
+    @test()
+    protected static async removesGroupLabelsAfterLeavingTheDivider() {
+        this.render(this.groupedOptions)
+        this.hoverNode('group-divider-2-left')
+
+        act(() => {
+            lastFakeGraphRendererProps?.onNodeMouseLeave?.(
+                {} as React.MouseEvent,
+                { id: 'group-divider-2-left' } as Node
+            )
+        })
+
+        assert.isEqualDeep(
+            [this.groupLabels.length, this.groupedNodeOpacities],
+            [
+                0,
+                [
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                    undefined,
+                ],
+            ],
+            'Did not remove group labels after leaving the divider!'
+        )
+    }
+
+    @test()
+    protected static async leavesGroupsUnlabelledWhileAStructureIsHovered() {
+        this.render(this.groupedOptions)
+
+        this.hoverNode('a-left')
+
+        assert.isEqual(
+            this.groupLabels.length,
+            0,
+            'Labelled groups while a structure was hovered!'
+        )
+    }
+
+    @test()
+    protected static async labelsGroupsWhenAskedTo() {
+        this.render({ ...this.groupedOptions, showsGroups: true })
+
+        assert.isEqual(
+            this.groupLabels.length,
+            4,
+            'Did not label groups when asked to!'
+        )
+    }
+
+    private static hoverNode(id: string) {
+        act(() => {
+            lastFakeGraphRendererProps?.onNodeMouseEnter?.(
+                {} as React.MouseEvent,
+                { id } as Node
+            )
+        })
+    }
+
+    private static get dividers() {
+        return (lastFakeGraphRendererProps?.nodes ?? []).filter(({ id }) =>
+            id.startsWith('group-divider-')
+        )
+    }
+
+    private static get groupLabels() {
+        return (lastFakeGraphRendererProps?.nodes ?? []).filter(({ id }) =>
+            id.startsWith('group-label-')
+        )
+    }
+
+    private static get groupedNodeOpacities() {
+        return (lastFakeGraphRendererProps?.nodes ?? [])
+            .filter(({ id }) => /^[abc]-(left|right)$/.test(id))
+            .map(({ data }) => data.style.opacity)
+    }
+
+    private static rotationOf(transform: string) {
+        return Number(/rotate\((-?[\d.]+)deg\)/.exec(transform)?.[1])
+    }
+
+    private static get groupedOptions(): LateralFlowGraphProps {
+        return {
+            nodes: [
+                { id: 'a', label: 'A', abbreviation: 'A', group: 'Group A' },
+                { id: 'b', label: 'B', abbreviation: 'B', group: 'Group A' },
+                { id: 'c', label: 'C', abbreviation: 'C', group: 'Group B' },
+            ],
+            edges: [
+                { id: 'ac', source: 'a', target: 'c', side: 'ipsilateral' },
+                {
+                    id: 'bc',
+                    source: 'b',
+                    target: 'c',
+                    side: 'ipsilateral',
+                    opacity: 0,
+                },
+            ],
+        }
     }
 
     private static renderedNode(id: string) {
