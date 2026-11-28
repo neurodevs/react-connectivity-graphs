@@ -590,6 +590,28 @@ export default class GraphRendererTest extends AbstractPackageTest {
         return { ...edge, style: { ...edge.style, opacity: 0 } }
     }
 
+    @test()
+    protected static async keepsMeasuredNodeSizesWhenHighlighting() {
+        this.render()
+
+        act(() => {
+            lastFakeReactFlowProps?.onNodesChange?.([
+                {
+                    type: 'dimensions',
+                    id: '1',
+                    dimensions: { width: 10, height: 20 },
+                },
+            ])
+        })
+        this.hoverEdge(this.edgesLengthOne[0])
+
+        assert.isEqualDeep(
+            lastFakeReactFlowProps?.nodes?.[0].measured,
+            { width: 10, height: 20 },
+            'Did not keep measured node sizes when highlighting!'
+        )
+    }
+
     private static hoverEdge(edge: EnrichedEdge) {
         act(() => {
             lastFakeReactFlowProps?.onEdgeMouseEnter?.(

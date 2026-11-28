@@ -1,7 +1,9 @@
 import {
+    applyNodeChanges,
     Controls,
     Edge,
     Node,
+    NodeChange,
     NodeTypes,
     ReactFlow,
     ReactFlowInstance,
@@ -92,6 +94,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 nodes={nodes as unknown as Node[]}
                 edges={edges as unknown as Edge[]}
                 nodeTypes={nodeTypes}
+                onNodesChange={keepNodeChanges}
                 onNodeClick={handleNodeClick}
                 onNodeMouseEnter={handleNodeMouseEnter}
                 onNodeMouseLeave={handleNodeMouseLeave}
@@ -107,6 +110,16 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
             {showControls && <Controls />}
         </div>
     )
+
+    function keepNodeChanges(changes: NodeChange[]) {
+        setNodes(
+            (previous) =>
+                applyNodeChanges(
+                    changes,
+                    previous as unknown as Node[]
+                ) as unknown as EnrichedNode[]
+        )
+    }
 
     function fitViewWithPadding() {
         if (rfInstance) {
