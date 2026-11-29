@@ -10,6 +10,7 @@ export interface LayoutNode {
     group?: string
     nameHeightPx: number
     fullNameHeightPx: number
+    nameWidthPx: number
     groupNameHeightPx: number
 }
 
@@ -103,8 +104,8 @@ function placeOnRing(
     runs: GroupRun[],
     spares: number[]
 ) {
-    const spans = nodes.map(({ nameHeightPx }) =>
-        Math.max(nodePitchPx, nameHeightPx + 2)
+    const spans = nodes.map(({ nameHeightPx, fullNameHeightPx }) =>
+        Math.max(nodePitchPx, nameHeightPx + 2, fullNameHeightPx + 2)
     )
     const lengthPx =
         spans.reduce((sum, px) => sum + px, nodePitchPx) +
@@ -269,7 +270,8 @@ function withBounds(
                     nodeHeightPx,
                     nodes[idx].nameHeightPx,
                     nodes[idx].fullNameHeightPx
-                )
+                ),
+                Math.max(nodeWidthPx, nodes[idx].nameWidthPx)
             )
         ),
         ...groups.flatMap(({ first, name, dividerBefore }) => [
@@ -291,7 +293,11 @@ function withBounds(
     }
 }
 
-function cornersOf({ x, y, degrees }: Place, heightPx: number) {
+function cornersOf(
+    { x, y, degrees }: Place,
+    heightPx: number,
+    widthPx = nodeWidthPx
+) {
     const radians = (degrees * Math.PI) / 180
     const [cos, sin] = [Math.cos(radians), Math.sin(radians)]
     const halfWidth = nodeWidthPx / 2
@@ -299,8 +305,8 @@ function cornersOf({ x, y, degrees }: Place, heightPx: number) {
 
     return [
         [-halfWidth, -halfHeight],
-        [halfWidth, -halfHeight],
-        [halfWidth, halfHeight],
+        [widthPx - halfWidth, -halfHeight],
+        [widthPx - halfWidth, halfHeight],
         [-halfWidth, halfHeight],
     ].map(([along, across]) => ({
         x: x + along * cos - across * sin,

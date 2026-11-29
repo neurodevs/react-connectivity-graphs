@@ -19,6 +19,8 @@ import LateralFlowGraph, {
     IndividualNodeStyle,
     LateralFlowGraphProps,
     estimateHeightPx,
+    estimateWidthPx,
+    setMeasureTextWidthPx,
     setMeasureHeightPx,
     setMeasureWidthPx,
     setProviderComponentOnGraph,
@@ -40,6 +42,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         setProviderComponentOnGraph(FakeReactFlowProvider)
         setMeasureWidthPx(() => 0)
         setMeasureHeightPx(() => 0)
+        setMeasureTextWidthPx(() => 0)
 
         this.result = this.render()
     }
@@ -148,6 +151,36 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isTrue(
             (lastFakeGraphRendererProps?.viewport?.y ?? 0) > before,
             'Did not grow for taller measured text!'
+        )
+    }
+
+    @test()
+    protected static async givesNodesWiderLabelsWhereThereIsRoom() {
+        const maxWidths = [960, 500].map((widthPx) => {
+            this.result.unmount()
+            setMeasureWidthPx(() => widthPx)
+            this.result = this.render()
+            const [node] = lastFakeGraphRendererProps?.nodes ?? []
+            return node.data.labelMaxWidthPx
+        })
+
+        assert.isEqualDeep(
+            maxWidths,
+            [200, 110],
+            'Did not give nodes wider labels where there was room!'
+        )
+    }
+
+    @test()
+    protected static async measuresFullNamesAtTheWidthTheyAreShown() {
+        const measured = this.result.container.querySelector(
+            '[data-measures-labels]'
+        )?.children[1] as HTMLElement
+
+        assert.isEqualDeep(
+            [measured.style.width, measured.style.maxWidth],
+            ['max-content', '218px'],
+            'Did not measure full names at the width they are shown!'
         )
     }
 
@@ -807,6 +840,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                 data: {
                     id: sidedId,
                     label: `${node.abbreviation}`,
+                    labelMaxWidthPx: 200,
                     sourcePosition: invertedSide,
                     targetPosition: invertedSide,
                     style: {
@@ -839,6 +873,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             nodes: this.simpleNodes.map(({ label, abbreviation }) => ({
                 nameHeightPx: estimateHeightPx(abbreviation),
                 fullNameHeightPx: estimateHeightPx(label),
+                nameWidthPx: estimateWidthPx(abbreviation, label),
                 groupNameHeightPx: 0,
             })),
             availableWidthPx: 960,

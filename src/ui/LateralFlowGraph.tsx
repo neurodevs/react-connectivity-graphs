@@ -77,19 +77,24 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     const scrollerRef = useRef<HTMLDivElement>(null)
     const measurerRef = useRef<HTMLDivElement>(null)
     const [widthPx, setWidthPx] = useState(defaultWidthPx)
-    const [heightsPx, setHeightsPx] = useState<string>('[]')
+    const [sizesPx, setSizesPx] = useState<string>('[]')
 
-    const labels = nodes.flatMap(labelsToMeasureOf)
-    const labelContent = JSON.stringify(labels.map(({ text }) => text))
+    const labelMaxWidthPx =
+        widthPx >= roomyWidthPx ? wideLabelPx : narrowLabelPx
+    const labels = nodes.flatMap((node) =>
+        labelsToMeasureOf(node, labelMaxWidthPx)
+    )
+    const labelContent = JSON.stringify(labels)
 
     useLayoutEffect(() => {
         const measure = () => {
             setWidthPx(measureWidthPx(scrollerRef.current!) || defaultWidthPx)
-            setHeightsPx(
+            setSizesPx(
                 JSON.stringify(
-                    [...measurerRef.current!.children].map((label) =>
-                        measureHeightPx(label as HTMLElement)
-                    )
+                    [...measurerRef.current!.children].map((label) => [
+                        measureTextWidthPx(label as HTMLElement),
+                        measureHeightPx(label as HTMLElement),
+                    ])
                 )
             )
         }
@@ -106,22 +111,33 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     }, [labelContent])
 
     const layout = useMemo(() => {
-        const measured = JSON.parse(heightsPx) as number[]
+        const measured = JSON.parse(sizesPx) as [number, number][]
         const isMeasured = measured.length === labels.length
         const heightOf = (idx: number) =>
-            (isMeasured && measured[idx]) || estimateHeightPx(labels[idx].text)
+            (isMeasured && measured[idx][1]) ||
+            estimateHeightPx(labels[idx].text)
+        const widthOf = (idx: number) =>
+            (isMeasured && measured[idx][0]) ||
+            estimateWidthPx(labels[idx].text)
         let next = 0
 
         return layoutLateralFlow({
-            nodes: nodes.map(({ group }) => ({
-                group,
-                nameHeightPx: heightOf(next++),
-                fullNameHeightPx: heightOf(next++),
-                groupNameHeightPx: group === undefined ? 0 : heightOf(next++),
-            })),
+            nodes: nodes.map(({ group }) => {
+                const name = next++
+                const fullName = next++
+
+                return {
+                    group,
+                    nameHeightPx: heightOf(name),
+                    fullNameHeightPx: heightOf(fullName),
+                    nameWidthPx: Math.max(widthOf(name), widthOf(fullName)),
+                    groupNameHeightPx:
+                        group === undefined ? 0 : heightOf(next++),
+                }
+            }),
             availableWidthPx: widthPx,
         })
-    }, [labelContent, JSON.stringify(nodes), heightsPx, widthPx])
+    }, [labelContent, JSON.stringify(nodes), sizesPx, widthPx])
 
     const graphContent = JSON.stringify({ nodes, edges })
 
@@ -241,6 +257,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 
             return enrichNode(lateralizedNode, {
                 ...placeOn(side, layout.nodes[idx]),
+                labelMaxWidthPx,
                 handlePosition: opposite(side),
                 sidedStyles: textStylesOn(side),
                 overrideStyles: isRevealingGroups
@@ -452,6 +469,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             widthPx: boxWidthPx = nodeWidthPx,
             heightPx = nodeHeightPx,
             isDecoration = false,
+            labelMaxWidthPx: maxWidthPx,
         } = params
 
         const individualStyles: IndividualNodeStyle = {
@@ -470,6 +488,9 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                 id: node.id,
                 ...(isDecoration ? { isDecoration } : {}),
                 label: node.abbreviation,
+                ...(maxWidthPx === undefined
+                    ? {}
+                    : { labelMaxWidthPx: maxWidthPx }),
                 sourcePosition: handlePosition,
                 targetPosition: handlePosition,
                 style: {
@@ -529,26 +550,42 @@ const labelFontSize = '0.9rem'
 const highlightedFontSize = '0.8rem'
 const maxCharactersPerLine = 16
 
+const roomyWidthPx = 800
+const wideLabelPx = 200
+const narrowLabelPx = 110
+const labelInsetPx = 9
+
 const measuredLabelStyle: CSSProperties = {
     display: 'block',
     boxSizing: 'border-box',
-    width: `${nodeWidthPx}px`,
-    padding: '0 9px',
+    padding: `0 ${labelInsetPx}px`,
     lineHeight: labelLineHeight,
     overflowWrap: 'anywhere',
     fontFamily: 'sans-serif',
 }
 
-function labelsToMeasureOf({ abbreviation, label, group }: SimpleNode) {
+function labelsToMeasureOf(
+    { abbreviation, label, group }: SimpleNode,
+    labelMaxWidthPx: number
+) {
+    const nameStyle = {
+        width: 'max-content',
+        maxWidth: `${labelMaxWidthPx + 2 * labelInsetPx}px`,
+        fontWeight: 100,
+    }
     const measured: { text: string; style: CSSProperties }[] = [
-        { text: abbreviation, style: { fontSize: labelFontSize } },
-        { text: label, style: { fontSize: highlightedFontSize } },
+        {
+            text: abbreviation,
+            style: { ...nameStyle, fontSize: labelFontSize },
+        },
+        { text: label, style: { ...nameStyle, fontSize: highlightedFontSize } },
     ]
 
     if (group !== undefined) {
         measured.push({
             text: linesOf(group).join('\n'),
             style: {
+                width: `${nodeWidthPx}px`,
                 fontSize: labelFontSize,
                 fontWeight: 400,
                 whiteSpace: 'pre-line',
@@ -557,6 +594,15 @@ function labelsToMeasureOf({ abbreviation, label, group }: SimpleNode) {
     }
 
     return measured
+}
+
+export function estimateWidthPx(...texts: string[]) {
+    const longest = Math.max(
+        ...texts.flatMap(linesOf).map(({ length }) => length),
+        0
+    )
+
+    return longest * 0.9 * 16 * 0.6 + 2 * labelInsetPx
 }
 
 export function estimateHeightPx(text: string) {
@@ -623,6 +669,7 @@ export interface EnrichedNodeData {
     sourcePosition: string
     targetPosition: string
     style: NodeStyle
+    labelMaxWidthPx?: number
 }
 
 export interface TopLevelStyle {
@@ -685,6 +732,7 @@ export interface EnrichNodeParams {
     handlePosition: string
     widthPx?: number
     heightPx?: number
+    labelMaxWidthPx?: number
     isDecoration?: boolean
     nodeType?: keyof CustomNodeTypes & string
     overrideStyles?: Partial<NodeStyle> & { [key: string]: unknown }
@@ -718,6 +766,12 @@ export let measureWidthPx = (element: HTMLElement) => element.clientWidth
 
 export function setMeasureWidthPx(measure: typeof measureWidthPx) {
     measureWidthPx = measure
+}
+
+export let measureTextWidthPx = (element: HTMLElement) => element.offsetWidth
+
+export function setMeasureTextWidthPx(measure: typeof measureTextWidthPx) {
+    measureTextWidthPx = measure
 }
 
 export let measureHeightPx = (element: HTMLElement) => element.offsetHeight

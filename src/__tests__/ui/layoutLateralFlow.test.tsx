@@ -13,13 +13,21 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
     @test()
     protected static async keepsEveryLabelInsideTheGraph() {
         const overflowing = this.cases.filter(({ nodes, layout }) =>
-            this.labelsOf(nodes, layout)
-                .flatMap(([place, heightPx]) => this.corners(place, heightPx))
-                .some(
-                    ({ x, y }) =>
-                        x > layout.widthPx / 2 ||
-                        Math.abs(y) > layout.heightPx / 2
-                )
+            [
+                ...this.labelsOf(nodes, layout).flatMap(([place, heightPx]) =>
+                    this.corners(place, heightPx)
+                ),
+                ...layout.nodes.flatMap((place, idx) =>
+                    this.textCorners(
+                        place,
+                        nodes[idx].fullNameHeightPx,
+                        nodes[idx].nameWidthPx
+                    )
+                ),
+            ].some(
+                ({ x, y }) =>
+                    x > layout.widthPx / 2 || Math.abs(y) > layout.heightPx / 2
+            )
         )
 
         this.assertNone(overflowing, 'Did not keep every label inside!')
@@ -105,10 +113,47 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async keepsHoveredNamesFromOverlapping() {
+        const overlapping = this.cases.filter(({ nodes, layout }) => {
+            const boxes = layout.nodes.map((place, idx) =>
+                this.textCorners(
+                    place,
+                    Math.max(
+                        nodes[idx].nameHeightPx,
+                        nodes[idx].fullNameHeightPx
+                    ),
+                    nodes[idx].nameWidthPx
+                )
+            )
+
+            return boxes
+                .slice(1)
+                .some((box, idx) => this.overlap(box, boxes[idx]))
+        })
+
+        this.assertNone(overlapping, 'Did not keep hovered names apart!')
+    }
+
+    @test()
+    protected static async keepsHoveredNamesOnTheirSideOfTheMidline() {
+        const crossing = this.cases.filter(({ nodes, layout }) =>
+            layout.nodes.some((place, idx) =>
+                this.textCorners(
+                    place,
+                    nodes[idx].fullNameHeightPx,
+                    nodes[idx].nameWidthPx
+                ).some(({ x }) => x < 0)
+            )
+        )
+
+        this.assertNone(crossing, 'Did not keep hovered names on their side!')
+    }
+
+    @test()
     protected static async fitsTheAvailableWidthWhenItCan() {
         const tooWide = this.cases.filter(
             ({ availableWidthPx, layout }) =>
-                availableWidthPx >= 640 && layout.widthPx > availableWidthPx
+                availableWidthPx >= 800 && layout.widthPx > availableWidthPx
         )
 
         this.assertNone(tooWide, 'Did not fit the available width!')
@@ -172,6 +217,11 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
         const shapes = [0, 1, 2, 3, 5, 10, 22, 60, 200].flatMap((count) => [
             this.plain(count),
             this.grouped(count, 1, 17.3),
+            this.grouped(count, 2, 34.6).map((node) => ({
+                ...node,
+                fullNameHeightPx: 31,
+                nameWidthPx: 216,
+            })),
             [...this.grouped(count, 9, 17.3), this.node('End', 103.7)],
             [this.node('Start', 103.7), ...this.grouped(count, 9, 17.3)],
             this.plain(count).map((node) => ({ ...node, nameHeightPx: 69 })),
@@ -213,6 +263,7 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
             group,
             nameHeightPx: 17.3,
             fullNameHeightPx: 46,
+            nameWidthPx: 128,
             groupNameHeightPx,
         }
     }
@@ -238,6 +289,26 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
                 dividerBefore ? [[dividerBefore, 10] as [Place, number]] : []
             ),
         ]
+    }
+
+    private static textCorners(
+        place: Place,
+        heightPx: number,
+        widthPx: number
+    ) {
+        const { x, y } = this.ringPoint(place)
+        const radians = (place.degrees * Math.PI) / 180
+        const [cos, sin] = [Math.cos(radians), Math.sin(radians)]
+
+        return [
+            [9, -1],
+            [widthPx, -1],
+            [widthPx, 1],
+            [9, 1],
+        ].map(([out, across]) => ({
+            x: x + out * cos - ((across * heightPx) / 2) * sin,
+            y: y + out * sin + ((across * heightPx) / 2) * cos,
+        }))
     }
 
     private static corners({ x, y, degrees }: Place, heightPx: number) {

@@ -16,6 +16,7 @@ export interface RotatableNodeProps {
     data: {
         id: string
         label: string
+        labelMaxWidthPx?: number
         targetPosition: Position
         sourcePosition: Position
         style: CSSProperties
@@ -47,7 +48,21 @@ const RotatableNode: React.FC<RotatableNodeProps> = ({ data }) => {
             style={data.style}
         >
             {renderHandle('target', data.targetPosition)}
-            {data.label}
+            {data.labelMaxWidthPx === undefined ? (
+                data.label
+            ) : (
+                <span
+                    className="rotatable-node__label"
+                    style={{
+                        flexShrink: 0,
+                        width: 'max-content',
+                        maxWidth: `${data.labelMaxWidthPx}px`,
+                        pointerEvents: 'none',
+                    }}
+                >
+                    {data.label}
+                </span>
+            )}
             {renderHandle('source', data.sourcePosition)}
         </div>
     )

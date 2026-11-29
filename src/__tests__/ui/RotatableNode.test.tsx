@@ -42,6 +42,37 @@ export default class RotatableNodeTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async letsTheLabelRunPastTheNodeUpToItsMaxWidth() {
+        const { container } = this.renderWithProvider(
+            <RotatableNode
+                data={{
+                    id: 'a',
+                    label: 'Long label',
+                    labelMaxWidthPx: 200,
+                    targetPosition: Position.Left,
+                    sourcePosition: Position.Left,
+                    style: {},
+                }}
+            />
+        )
+        const label = container.querySelector(
+            '.rotatable-node__label'
+        ) as HTMLElement | null
+
+        assert.isEqualDeep(
+            [
+                label?.textContent,
+                label?.style.width,
+                label?.style.maxWidth,
+                label?.style.flexShrink,
+                label?.style.pointerEvents,
+            ],
+            ['Long label', 'max-content', '200px', '0', 'none'],
+            'Did not let the label run past the node up to its max width!'
+        )
+    }
+
+    @test()
     protected static async rendersReactflowTargetHandle() {
         this.render('left')
 
