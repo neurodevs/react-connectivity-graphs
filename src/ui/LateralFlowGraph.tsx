@@ -18,6 +18,7 @@ import layoutLateralFlow, {
     nodeWidthPx,
     Place,
 } from './layoutLateralFlow.js'
+import { SideArcShape } from './SideArcEdge.js'
 
 export interface LateralFlowGraphProps {
     nodes: SimpleNode[]
@@ -405,7 +406,15 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             target: targetId,
         }
 
-        return enrichEdge(lateralizedEdge, params)
+        const enriched = enrichEdge(lateralizedEdge, params)
+
+        return sourceSide === targetSide
+            ? {
+                  ...enriched,
+                  type: 'sideArc',
+                  data: { maxReachPx: layout.halfGapPx * sideArcReach },
+              }
+            : enriched
     }
 
     function getMidlineNodes() {
@@ -545,6 +554,7 @@ const groupLabelColor = '#baedaf'
 
 const defaultWidthPx = 960
 const midlineWidthPx = 32
+const sideArcReach = 1.1
 const labelLineHeight = 1.2
 const labelFontSize = '0.9rem'
 const highlightedFontSize = '0.8rem'
@@ -638,7 +648,9 @@ function withReciprocalCurves(edges: EnrichedEdge[]) {
         drawn.has(`${edge.target}>${edge.source}`)
             ? {
                   ...edge,
-                  type: 'reciprocal',
+                  ...(edge.data
+                      ? { data: { ...edge.data, isReciprocal: true } }
+                      : { type: 'reciprocal' }),
                   markerEnd: { type: MarkerType.ArrowClosed },
               }
             : edge
@@ -713,6 +725,7 @@ export interface EnrichedEdge extends SimpleEdge {
     type: string
     animated: boolean
     style: EnrichedEdgeStyle
+    data?: SideArcShape
     markerEnd?: EdgeMarker
 }
 

@@ -187,12 +187,55 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
     }
 
     @test()
-    protected static async drawsACircleWhileThereIsRoom() {
-        const { ringPx } = this.layout(this.plain(10), 960)
+    protected static async standsNodesInStraightLevelColumns() {
+        const crooked = this.cases.filter(({ layout }) => {
+            const { nodes, groups, halfGapPx } = layout
+            const places = [
+                ...nodes,
+                ...groups.flatMap(({ name, dividerBefore }) =>
+                    dividerBefore ? [name, dividerBefore] : [name]
+                ),
+            ]
+
+            return places.some(
+                (place) =>
+                    place.degrees !== 0 || this.ringPoint(place).x !== halfGapPx
+            )
+        })
+
+        this.assertNone(crooked, 'Did not stand nodes in straight columns!')
+    }
+
+    @test()
+    protected static async stacksNodesFromTheBottomUp() {
+        const { nodes } = this.layout(this.plain(5), 960)
 
         assert.isTrue(
-            ringPx.halfWidth > 0 && ringPx.halfWidth === ringPx.halfHeight,
-            'Did not draw a circle while there was room!'
+            nodes.length === 5 &&
+                nodes.slice(1).every(({ y }, idx) => y < nodes[idx].y),
+            'Did not stack nodes from the bottom up!'
+        )
+    }
+
+    @test()
+    protected static async centersTheColumnsInTheGraph() {
+        const { nodes } = this.layout(this.plain(5), 960)
+
+        assert.isTrue(
+            nodes.length === 5 && Math.abs(nodes[0].y + nodes[4].y) < 0.01,
+            'Did not center the columns in the graph!'
+        )
+    }
+
+    @test()
+    protected static async keepsTheGapAsNodesAreRemoved() {
+        const gaps = [60, 22, 3].map(
+            (count) => this.layout(this.plain(count), 960).halfGapPx
+        )
+
+        assert.isTrue(
+            gaps[0] > 0 && gaps.every((gap) => gap === gaps[0]),
+            'Did not keep the gap as nodes were removed!'
         )
     }
 
@@ -202,7 +245,7 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
         const { nodes, groups } = this.layout([tall, short, short], 960)
 
         assert.isTrue(
-            Math.abs(nodes[0].degrees - groups[0].name.degrees) < 0.5,
+            Math.abs(nodes[0].y - groups[0].name.y) < 0.01,
             'Did not draw a lone node at the middle of its widened group!'
         )
     }

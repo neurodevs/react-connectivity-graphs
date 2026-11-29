@@ -37,6 +37,11 @@ export * from './ui/RotatableNode.js'
 export { default as ReciprocalEdge } from './ui/ReciprocalEdge.js'
 export * from './ui/ReciprocalEdge.js'
 
+// SideArcEdge.tsx
+
+export { default as SideArcEdge } from './ui/SideArcEdge.js'
+export * from './ui/SideArcEdge.js'
+
 // PreformattedNode.tsx
 
 export { default as PreformattedNode } from './ui/PreformattedNode.js'

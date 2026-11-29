@@ -21,6 +21,7 @@ import { EnrichedEdge, EnrichedNode } from './LateralFlowGraph.js'
 import PreformattedNode from './PreformattedNode.js'
 import ReciprocalEdge from './ReciprocalEdge.js'
 import RotatableNode from './RotatableNode.js'
+import SideArcEdge from './SideArcEdge.js'
 
 export interface GraphRendererProps {
     nodes: EnrichedNode[]
@@ -46,6 +47,7 @@ export const nodeTypes: CustomNodeTypes = {
 
 export const edgeTypes = {
     reciprocal: ReciprocalEdge,
+    sideArc: SideArcEdge,
 }
 
 const GraphRenderer: React.FC<GraphRendererProps> = ({

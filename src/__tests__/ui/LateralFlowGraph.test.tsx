@@ -27,7 +27,7 @@ import LateralFlowGraph, {
     setRendererComponentGraph,
     Side,
 } from '../../ui/LateralFlowGraph.js'
-import layoutLateralFlow from '../../ui/layoutLateralFlow.js'
+import layoutLateralFlow, { nodeHeightPx } from '../../ui/layoutLateralFlow.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
 export default class LateralFlowGraphTest extends AbstractPackageTest {
@@ -344,12 +344,53 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqualDeep(
             this.drawnEdgeShapes,
             [
-                ['ab-left-left', 'reciprocal', this.arrowhead],
-                ['ba-left-left', 'reciprocal', this.arrowhead],
-                ['ab-right-right', 'reciprocal', this.arrowhead],
-                ['ba-right-right', 'reciprocal', this.arrowhead],
+                ['ab-left-left', 'sideArc', this.arrowhead],
+                ['ba-left-left', 'sideArc', this.arrowhead],
+                ['ab-right-right', 'sideArc', this.arrowhead],
+                ['ba-right-right', 'sideArc', this.arrowhead],
             ],
             'Did not draw reciprocal edges as separate curves with arrowheads!'
+        )
+    }
+
+    @test()
+    protected static async drawsEdgesThatStayOnASideAsArcs() {
+        const [a, b] = this.simpleNodes
+
+        this.render({
+            nodes: this.simpleNodes,
+            edges: [
+                { id: 'ab', source: a.id, target: b.id, side: 'bilateral' },
+            ],
+        })
+
+        assert.isEqualDeep(
+            this.drawnEdgeShapes,
+            [
+                ['ab-left-left', 'sideArc', undefined],
+                ['ab-left-right', 'default', undefined],
+                ['ab-right-right', 'sideArc', undefined],
+                ['ab-right-left', 'default', undefined],
+            ],
+            'Did not draw edges that stay on a side as arcs!'
+        )
+    }
+
+    @test()
+    protected static async drawsReciprocalEdgesAcrossTheMidlineAsReciprocalCurves() {
+        const [a, b] = this.simpleNodes
+
+        this.render({
+            nodes: this.simpleNodes,
+            edges: [
+                { id: 'ab', source: a.id, target: b.id, side: 'contralateral' },
+                { id: 'ba', source: b.id, target: a.id, side: 'contralateral' },
+            ],
+        })
+
+        assert.isTrue(
+            this.drawnEdgeShapes.every(([, type]) => type === 'reciprocal'),
+            'Did not draw reciprocal edges across the midline as curves!'
         )
     }
 
@@ -398,14 +439,15 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         this.render(this.groupedOptions)
 
         assert.isEqualDeep(
-            this.dividers.map(({ id, data }) => [
+            this.dividers.map(({ id, data, position }) => [
                 id,
                 data.label,
-                Math.sign(this.rotationOf(data.style.transform)),
+                Math.sign(position.x),
+                Math.sign(position.y),
             ]),
             [
-                ['group-divider-2-left', '', 1],
-                ['group-divider-2-right', '', -1],
+                ['group-divider-2-left', '', -1, -1],
+                ['group-divider-2-right', '', 1, -1],
             ],
             'Did not draw a divider between groups on each side!'
         )
@@ -434,16 +476,17 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         this.hoverNode('group-divider-2-left')
 
         assert.isEqualDeep(
-            this.groupLabels.map(({ id, data }) => [
+            this.groupLabels.map(({ id, data, position }) => [
                 id,
                 data.label,
-                Math.sign(this.rotationOf(data.style.transform)),
+                Math.sign(position.x),
+                Math.sign(position.y + nodeHeightPx / 2),
             ]),
             [
-                ['group-label-0-left', 'Group A', -1],
-                ['group-label-2-left', 'Group B', 1],
-                ['group-label-0-right', 'Group A', 1],
-                ['group-label-2-right', 'Group B', -1],
+                ['group-label-0-left', 'Group A', -1, 1],
+                ['group-label-2-left', 'Group B', -1, -1],
+                ['group-label-0-right', 'Group A', 1, 1],
+                ['group-label-2-right', 'Group B', 1, -1],
             ],
             'Did not label each group while a divider was hovered!'
         )
@@ -737,10 +780,6 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             .map(({ data }) => data.style.opacity)
     }
 
-    private static rotationOf(transform: string) {
-        return Number(/rotate\((-?[\d.]+)deg\)/.exec(transform)?.[1])
-    }
-
     private static get groupedOptions(): LateralFlowGraphProps {
         return {
             nodes: [
@@ -783,7 +822,13 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         return edges.map((edge) =>
             edge.source !== edge.target &&
             drawn.has(`${edge.target}>${edge.source}`)
-                ? { ...edge, type: 'reciprocal', markerEnd: this.arrowhead }
+                ? {
+                      ...edge,
+                      ...(edge.data
+                          ? { data: { ...edge.data, isReciprocal: true } }
+                          : { type: 'reciprocal' }),
+                      markerEnd: this.arrowhead,
+                  }
                 : edge
         )
     }
@@ -1052,7 +1097,15 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             target: targetId,
         }
 
-        return this.enrichEdge(lateralizedEdge, params)
+        const enriched = this.enrichEdge(lateralizedEdge, params)
+
+        return sourceSide === targetSide
+            ? {
+                  ...enriched,
+                  type: 'sideArc',
+                  data: { maxReachPx: this.expectedLayout.halfGapPx * 1.1 },
+              }
+            : enriched
     }
 
     private static enrichEdge(edge: SimpleEdge, params?: EnrichEdgeParams) {

@@ -16,6 +16,7 @@ import GraphRenderer, { setReactFlowComponent } from '../../ui/GraphRenderer.js'
 import { EnrichedEdge, EnrichedNode } from '../../ui/LateralFlowGraph.js'
 import PreformattedNode from '../../ui/PreformattedNode.js'
 import ReciprocalEdge from '../../ui/ReciprocalEdge.js'
+import SideArcEdge from '../../ui/SideArcEdge.js'
 import RotatableNode from '../../ui/RotatableNode.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
@@ -105,6 +106,17 @@ export default class GraphRendererTest extends AbstractPackageTest {
             lastFakeReactFlowProps?.edgeTypes?.reciprocal,
             ReciprocalEdge,
             'Did not draw reciprocal edges with the reciprocal edge type!'
+        )
+    }
+
+    @test()
+    protected static async drawsSideArcsWithTheSideArcEdgeType() {
+        this.render()
+
+        assert.isEqual(
+            lastFakeReactFlowProps?.edgeTypes?.sideArc,
+            SideArcEdge,
+            'Did not draw side arcs with the side arc edge type!'
         )
     }
 
