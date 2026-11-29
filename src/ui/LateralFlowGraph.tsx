@@ -2,6 +2,7 @@ import { EdgeMarker, MarkerType, ReactFlowProvider } from '@xyflow/react'
 
 import React, {
     CSSProperties,
+    useEffect,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -37,6 +38,9 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     onEdgeMouseLeave,
 }) => {
     const [isDividerHovered, setIsDividerHovered] = useState(false)
+    const stopWaitingRef = useRef<() => void>(undefined)
+    useEffect(() => () => stopWaitingRef.current?.(), [])
+
     const isRevealingGroups = showsGroups || isDividerHovered
 
     const [clickedId, setClickedId] = useState<string>()
@@ -201,14 +205,14 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                         viewport={viewport}
                         onNodeMouseEnter={(_, node) => {
                             if (isDivider(node.id)) {
-                                setIsDividerHovered(true)
+                                startRevealingGroups()
                             } else {
                                 setHoveredId(node.id)
                             }
                         }}
                         onNodeMouseLeave={(_, node) => {
                             if (isDivider(node.id)) {
-                                setIsDividerHovered(false)
+                                stopRevealingGroups()
                             } else {
                                 setHoveredId(undefined)
                             }
@@ -262,6 +266,16 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         return isTracingToHovered
             ? traceBetween(enrichedEdges, lockedId, hoveredId)
             : { nodeIds: new Set([lockedId]), edgeIds: new Set() }
+    }
+
+    function startRevealingGroups() {
+        stopWaitingRef.current?.()
+        stopWaitingRef.current = waitForDwell(() => setIsDividerHovered(true))
+    }
+
+    function stopRevealingGroups() {
+        stopWaitingRef.current?.()
+        setIsDividerHovered(false)
     }
 
     function throwIfEdgesAndZeroNodes() {
@@ -597,6 +611,7 @@ function lineThrough(color: string) {
 }
 const groupLabelColor = '#baedaf'
 
+const dwellMs = 200
 const defaultWidthPx = 960
 const midlineWidthPx = 32
 const sideArcReach = 1.1
@@ -844,4 +859,13 @@ export let measureHeightPx = (element: HTMLElement) => element.offsetHeight
 
 export function setMeasureHeightPx(measure: typeof measureHeightPx) {
     measureHeightPx = measure
+}
+
+export let waitForDwell = (onDwell: () => void) => {
+    const timer = setTimeout(onDwell, dwellMs)
+    return () => clearTimeout(timer)
+}
+
+export function setWaitForDwell(wait: typeof waitForDwell) {
+    waitForDwell = wait
 }

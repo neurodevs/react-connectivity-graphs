@@ -25,6 +25,8 @@ import LateralFlowGraph, {
     setMeasureWidthPx,
     setProviderComponentOnGraph,
     setRendererComponentGraph,
+    setWaitForDwell,
+    waitForDwell,
     Side,
 } from '../../ui/LateralFlowGraph.js'
 import layoutLateralFlow, { nodeHeightPx } from '../../ui/layoutLateralFlow.js'
@@ -32,6 +34,8 @@ import AbstractPackageTest from '../AbstractPackageTest.js'
 
 export default class LateralFlowGraphTest extends AbstractPackageTest {
     private static result: RenderResult
+    private static onDwell?: () => void
+    private static readonly realWaitForDwell = waitForDwell
 
     protected static async beforeEach() {
         await super.beforeEach()
@@ -43,6 +47,14 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         setMeasureWidthPx(() => 0)
         setMeasureHeightPx(() => 0)
         setMeasureTextWidthPx(() => 0)
+
+        this.onDwell = undefined
+        setWaitForDwell((onDwell) => {
+            this.onDwell = onDwell
+            return () => {
+                this.onDwell = undefined
+            }
+        })
 
         this.result = this.render()
     }
@@ -731,6 +743,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         this.render(this.groupedOptions)
 
         this.hoverNode('group-divider-2-left')
+        this.dwell()
 
         assert.isEqualDeep(
             this.groupLabels.map(({ id, data, position }) => [
@@ -750,10 +763,65 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async leavesGroupsUnlabelledUntilADividerHoverIsHeld() {
+        this.render(this.groupedOptions)
+        this.hoverNode('group-divider-2-left')
+
+        assert.isEqual(
+            this.groupLabels.length,
+            0,
+            'Labelled groups before the hover was held!'
+        )
+    }
+
+    @test()
+    protected static async leavesGroupsUnlabelledWhenADividerIsOnlyPassedOver() {
+        this.render(this.groupedOptions)
+        this.hoverNode('group-divider-2-left')
+        this.leaveNode('group-divider-2-left')
+        this.dwell()
+
+        assert.isEqual(
+            this.groupLabels.length,
+            0,
+            'Labelled groups after a divider was only passed over!'
+        )
+    }
+
+    @test()
+    protected static async hoverOnGroupLineDwellsForProperMs() {
+        const realSetTimeout = globalThis.setTimeout
+        let waitedMs: number | undefined
+
+        globalThis.setTimeout = ((_: () => void, ms?: number) => {
+            waitedMs = ms
+        }) as typeof setTimeout
+
+        try {
+            this.realWaitForDwell(() => {})
+        } finally {
+            globalThis.setTimeout = realSetTimeout
+        }
+
+        assert.isEqual(waitedMs, 200, 'Did not dwell for 200 ms!')
+    }
+
+    @test()
+    protected static async stopsWaitingForAHeldHoverWhenRemoved() {
+        this.result.unmount()
+        const { unmount } = this.render(this.groupedOptions)
+        this.hoverNode('group-divider-2-left')
+        unmount()
+
+        assert.isUndefined(this.onDwell, 'Kept waiting after being removed!')
+    }
+
+    @test()
     protected static async dimsTheGraphWhileGroupsAreLabelled() {
         this.render(this.groupedOptions)
 
         this.hoverNode('group-divider-2-right')
+        this.dwell()
 
         assert.isEqualDeep(
             {
@@ -774,6 +842,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     protected static async removesGroupLabelsAfterLeavingTheDivider() {
         this.render(this.groupedOptions)
         this.hoverNode('group-divider-2-left')
+        this.dwell()
 
         act(() => {
             lastFakeGraphRendererProps?.onNodeMouseLeave?.(
@@ -841,6 +910,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         const faint = this.dividerStyles
 
         this.hoverNode('group-divider-2-left')
+        this.dwell()
 
         assert.isEqualDeep(
             [faint, this.dividerStyles],
@@ -879,6 +949,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         this.render(this.groupedOptions)
 
         this.hoverNode('group-divider-2-left')
+        this.dwell()
 
         assert.isEqualDeep(
             this.dividerGeometry.map(([size]) => size),
@@ -1008,6 +1079,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             line: /rgba\([^)]*\)/.exec(style.backgroundImage ?? '')?.[0],
             cursor: style.cursor,
         }
+    }
+
+    private static dwell() {
+        act(() => this.onDwell?.())
     }
 
     private static hoverNode(id: string) {
