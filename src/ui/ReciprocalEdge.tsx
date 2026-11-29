@@ -9,7 +9,6 @@ const ReciprocalEdge: React.FC<EdgeProps> = ({
     targetY,
     targetPosition,
     style,
-    markerEnd,
 }) => (
     <BaseEdge
         path={reciprocalPathOf({
@@ -21,7 +20,6 @@ const ReciprocalEdge: React.FC<EdgeProps> = ({
             targetPosition,
         })}
         style={style}
-        markerEnd={markerEnd}
         interactionWidth={hoverStripPx}
     />
 )

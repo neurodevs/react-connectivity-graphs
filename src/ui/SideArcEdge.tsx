@@ -9,7 +9,6 @@ const SideArcEdge: React.FC<EdgeProps> = ({
     sourcePosition,
     data,
     style,
-    markerEnd,
 }) => (
     <BaseEdge
         path={sideArcPathOf({
@@ -21,7 +20,6 @@ const SideArcEdge: React.FC<EdgeProps> = ({
             ...(data as unknown as SideArcShape),
         })}
         style={style}
-        markerEnd={markerEnd}
         interactionWidth={hoverStripPx}
     />
 )

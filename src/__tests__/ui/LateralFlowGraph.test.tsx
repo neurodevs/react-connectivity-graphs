@@ -1,6 +1,6 @@
 import { test, assert } from '@neurodevs/node-tdd'
 import { act, render, RenderResult } from '@testing-library/react'
-import { MarkerType, Node } from '@xyflow/react'
+import { Node } from '@xyflow/react'
 import React from 'react'
 
 import FakeGraphRenderer, {
@@ -599,7 +599,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
-    protected static async drawsReciprocalEdgesAsSeparateCurvesWithArrowheads() {
+    protected static async drawsReciprocalEdgesAsSeparateCurves() {
         const [a, b] = this.simpleNodes
 
         this.render({
@@ -613,12 +613,32 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqualDeep(
             this.drawnEdgeShapes,
             [
-                ['ab-left-left', 'sideArc', this.arrowhead],
-                ['ba-left-left', 'sideArc', this.arrowhead],
-                ['ab-right-right', 'sideArc', this.arrowhead],
-                ['ba-right-right', 'sideArc', this.arrowhead],
+                ['ab-left-left', 'sideArc'],
+                ['ba-left-left', 'sideArc'],
+                ['ab-right-right', 'sideArc'],
+                ['ba-right-right', 'sideArc'],
             ],
-            'Did not draw reciprocal edges as separate curves with arrowheads!'
+            'Did not draw reciprocal edges as separate curves!'
+        )
+    }
+
+    @test()
+    protected static async drawsReciprocalEdgesWithoutArrowheads() {
+        const [a, b] = this.simpleNodes
+
+        this.render({
+            nodes: this.simpleNodes,
+            edges: [
+                { id: 'ab', source: a.id, target: b.id, side: 'bilateral' },
+                { id: 'ba', source: b.id, target: a.id, side: 'bilateral' },
+            ],
+        })
+
+        assert.isFalse(
+            lastFakeGraphRendererProps!.edges.some(
+                (edge) => 'markerEnd' in edge
+            ),
+            'Drew arrowheads on reciprocal edges!'
         )
     }
 
@@ -636,10 +656,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqualDeep(
             this.drawnEdgeShapes,
             [
-                ['ab-left-left', 'sideArc', undefined],
-                ['ab-left-right', 'default', undefined],
-                ['ab-right-right', 'sideArc', undefined],
-                ['ab-right-left', 'default', undefined],
+                ['ab-left-left', 'sideArc'],
+                ['ab-left-right', 'default'],
+                ['ab-right-right', 'sideArc'],
+                ['ab-right-left', 'default'],
             ],
             'Did not draw edges that stay on a side as arcs!'
         )
@@ -677,8 +697,8 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         assert.isEqualDeep(
             this.drawnEdgeShapes,
             [
-                ['ab-left-right', 'default', undefined],
-                ['ab-right-left', 'default', undefined],
+                ['ab-left-right', 'default'],
+                ['ab-right-left', 'default'],
             ],
             'Did not keep one-way edges as default curves!'
         )
@@ -1139,11 +1159,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     private static get drawnEdgeShapes() {
         return (lastFakeGraphRendererProps?.edges ?? [])
             .filter(({ id }) => id !== 'vertical-midline')
-            .map(({ id, type, markerEnd }) => [id, type, markerEnd])
-    }
-
-    private static get arrowhead() {
-        return { type: MarkerType.ArrowClosed }
+            .map(({ id, type }) => [id, type])
     }
 
     private static markReciprocal(edges: EnrichedEdge[]) {
@@ -1159,7 +1175,6 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                       ...(edge.data
                           ? { data: { ...edge.data, isReciprocal: true } }
                           : { type: 'reciprocal' }),
-                      markerEnd: this.arrowhead,
                   }
                 : edge
         )

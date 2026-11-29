@@ -1,4 +1,4 @@
-import { EdgeMarker, MarkerType, ReactFlowProvider } from '@xyflow/react'
+import { ReactFlowProvider } from '@xyflow/react'
 
 import React, {
     CSSProperties,
@@ -718,7 +718,6 @@ function withReciprocalCurves(edges: EnrichedEdge[]) {
                   ...(edge.data
                       ? { data: { ...edge.data, isReciprocal: true } }
                       : { type: 'reciprocal' }),
-                  markerEnd: { type: MarkerType.ArrowClosed },
               }
             : edge
     )
@@ -794,7 +793,6 @@ export interface EnrichedEdge extends SimpleEdge {
     style: EnrichedEdgeStyle
     stream?: string
     data?: SideArcShape
-    markerEnd?: EdgeMarker
 }
 
 export interface EnrichedEdgeStyle {
