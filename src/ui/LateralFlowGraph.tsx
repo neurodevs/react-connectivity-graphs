@@ -66,6 +66,9 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         backgroundColor: 'transparent',
     }
 
+    const runs = groupRuns()
+    const numSteps = stepsWithRoomForGroupNames()
+
     const graphContent = JSON.stringify({ nodes, edges })
 
     const { enrichedNodes, enrichedEdges } = useMemo(() => {
@@ -133,7 +136,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             }
 
             return enrichNode(lateralizedNode, {
-                ...placeOnArc(side, idx + 1),
+                ...placeOnArc(side, stepOfNode(idx)),
                 handlePosition: opposite(side),
                 sidedStyles: textStylesOn(side),
                 overrideStyles: isRevealingGroups
@@ -150,9 +153,9 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         const degreesAtBottom = 90
         const degreesPerSide = 180 - gapDegrees
         const startDegrees = degreesAtBottom + (gapDegrees / 2) * sign
-        const degreesPerNode = degreesPerSide / (nodes.length + 1)
+        const degreesPerNode = degreesPerSide / (numSteps + 1)
 
-        const radius = computeRadius(nodes.length)
+        const radius = computeRadius(numSteps)
 
         const degrees = startDegrees + degreesPerNode * step * sign
         const radians = (Math.PI * degrees) / 180
@@ -180,20 +183,17 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     }
 
     function groupRuns() {
-        return nodes.reduce<{ group?: string; first: number; last: number }[]>(
-            (runs, { group }, idx) => {
-                const current = runs.at(-1)
+        return nodes.reduce<GroupRun[]>((runs, { group }, idx) => {
+            const current = runs.at(-1)
 
-                if (current && current.group === group) {
-                    current.last = idx
-                } else {
-                    runs.push({ group, first: idx, last: idx })
-                }
+            if (current && current.group === group) {
+                current.last = idx
+            } else {
+                runs.push({ group, first: idx, last: idx })
+            }
 
-                return runs
-            },
-            []
-        )
+            return runs
+        }, [])
     }
 
     function hasGroups() {
@@ -205,40 +205,38 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             return []
         }
 
-        return groupRuns()
-            .slice(1)
-            .map(({ first }) =>
-                enrichNode(
-                    {
-                        id: `group-divider-${first}-${side}`,
-                        label: '',
-                        abbreviation: '',
+        return runs.slice(1).map(({ first }, idx) =>
+            enrichNode(
+                {
+                    id: `group-divider-${first}-${side}`,
+                    label: '',
+                    abbreviation: '',
+                },
+                {
+                    ...placeOnArc(side, startStepOf(idx + 1)),
+                    offsetY: (defaultNodeHeightPx - dividerHeightPx) / 2,
+                    isDecoration: true,
+                    handlePosition: opposite(side),
+                    sidedStyles: {
+                        ...textStylesOn(side, false),
+                        padding: '0',
                     },
-                    {
-                        ...placeOnArc(side, first + 0.5),
-                        offsetY: (defaultNodeHeightPx - dividerHeightPx) / 2,
-                        isDecoration: true,
-                        handlePosition: opposite(side),
-                        sidedStyles: {
-                            ...textStylesOn(side, false),
-                            padding: '0',
-                        },
-                        overrideStyles: {
-                            height: `${dividerHeightPx}px`,
-                            backgroundSize: isRevealingGroups
-                                ? `calc(100% - ${dividerInsetFromNodeLines}) 100%`
-                                : `calc((100% - ${dividerInsetFromNodeLines}) / 2) 100%`,
-                            backgroundPosition: `${side == 'left' ? 'right' : 'left'} ${dividerInsetFromNodeLines} center`,
-                            backgroundRepeat: 'no-repeat',
-                            backgroundImage: lineThrough(
-                                isRevealingGroups
-                                    ? revealedDividerColor
-                                    : dividerColor
-                            ),
-                        },
-                    }
-                )
+                    overrideStyles: {
+                        height: `${dividerHeightPx}px`,
+                        backgroundSize: isRevealingGroups
+                            ? `calc(100% - ${dividerInsetFromNodeLines}) 100%`
+                            : `calc((100% - ${dividerInsetFromNodeLines}) / 2) 100%`,
+                        backgroundPosition: `${side == 'left' ? 'right' : 'left'} ${dividerInsetFromNodeLines} center`,
+                        backgroundRepeat: 'no-repeat',
+                        backgroundImage: lineThrough(
+                            isRevealingGroups
+                                ? revealedDividerColor
+                                : dividerColor
+                        ),
+                    },
+                }
             )
+        )
     }
 
     function getGroupLabels(side: Side) {
@@ -246,28 +244,80 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             return []
         }
 
-        return groupRuns()
-            .filter(({ group }) => group !== undefined)
-            .map(({ group, first, last }) =>
-                enrichNode(
-                    {
-                        id: `group-label-${first}-${side}`,
-                        label: group!,
-                        abbreviation: group!,
-                    },
-                    {
-                        ...placeOnArc(side, (first + last) / 2 + 1),
-                        isDecoration: true,
-                        handlePosition: opposite(side),
-                        sidedStyles: textStylesOn(side, false),
-                        overrideStyles: {
-                            color: groupLabelColor,
-                            fontWeight: 400,
-                            whiteSpace: 'nowrap',
-                        },
-                    }
-                )
+        return runs.flatMap((run, idx) =>
+            run.group === undefined
+                ? []
+                : [
+                      enrichNode(
+                          {
+                              id: `group-label-${run.first}-${side}`,
+                              label: run.group,
+                              abbreviation: linesOf(run.group).join('\n'),
+                          },
+                          {
+                              ...placeOnArc(
+                                  side,
+                                  startStepOf(idx) + stepsFor(run, numSteps) / 2
+                              ),
+                              isDecoration: true,
+                              handlePosition: opposite(side),
+                              sidedStyles: textStylesOn(side, false),
+                              overrideStyles: {
+                                  color: groupLabelColor,
+                                  fontWeight: 400,
+                                  whiteSpace: 'pre',
+                                  lineHeight: groupLineHeight,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                              },
+                          }
+                      ),
+                  ]
+        )
+    }
+
+    function stepsWithRoomForGroupNames() {
+        let steps = nodes.length
+
+        for (;;) {
+            const needed = runs.reduce(
+                (sum, run) => sum + stepsFor(run, steps),
+                0
             )
+
+            if (needed - steps < 0.001) {
+                return steps
+            }
+
+            steps = needed
+        }
+    }
+
+    function stepsFor({ group, first, last }: GroupRun, totalSteps: number) {
+        const namePx = group ? linesOf(group).length * groupLineHeightPx : 0
+
+        return Math.max(last - first + 1, namePx / pxPerStepAtNames(totalSteps))
+    }
+
+    function pxPerStepAtNames(totalSteps: number) {
+        const degreesPerStep = (180 - gapDegrees) / (totalSteps + 1)
+        const ringPx = 2 * computeRadius(totalSteps) - defaultNodeWidthRem / 2
+
+        return (ringPx * Math.PI * degreesPerStep) / 180
+    }
+
+    function startStepOf(runIdx: number) {
+        return runs
+            .slice(0, runIdx)
+            .reduce((sum, run) => sum + stepsFor(run, numSteps), 0.5)
+    }
+
+    function stepOfNode(idx: number) {
+        const runIdx = runs.findIndex(({ last }) => idx <= last)
+        const { first, last } = runs[runIdx]
+        const spareSteps = stepsFor(runs[runIdx], numSteps) - (last - first + 1)
+
+        return startStepOf(runIdx) + spareSteps / 2 + (idx - first) + 0.5
     }
 
     function computeRadius(numNodes: number) {
@@ -341,7 +391,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             sidedStyles,
         }
 
-        const radius = computeRadius(nodes.length)
+        const radius = computeRadius(numSteps)
 
         const midlineTopY = -radius + defaultNodeWidthRem / 4
         const midlineBottomY = radius - defaultNodeWidthRem / 4
@@ -449,6 +499,31 @@ function lineThrough(color: string) {
     return `linear-gradient(transparent calc(50% - 0.5px), ${color} calc(50% - 0.5px), ${color} calc(50% + 0.5px), transparent calc(50% + 0.5px))`
 }
 const groupLabelColor = '#baedaf'
+
+const groupLineHeight = 1.2
+const groupLineHeightPx = 0.9 * 16 * groupLineHeight
+const maxCharactersPerLine = 16
+
+interface GroupRun {
+    group?: string
+    first: number
+    last: number
+}
+
+function linesOf(name: string) {
+    const longWords = new RegExp(`.{1,${maxCharactersPerLine}}`, 'g')
+    const words = name
+        .split(/\s+/)
+        .flatMap((word) => word.match(longWords) ?? [])
+
+    return words.reduce<string[]>((lines, word) => {
+        const extended = `${lines.at(-1)} ${word}`
+
+        return lines.length > 0 && extended.length <= maxCharactersPerLine
+            ? [...lines.slice(0, -1), extended]
+            : [...lines, word]
+    }, [])
+}
 
 function isDivider(nodeId: string) {
     return nodeId.startsWith('group-divider-')

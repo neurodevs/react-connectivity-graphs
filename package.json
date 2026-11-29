@@ -1,6 +1,6 @@
 {
   "name": "@neurodevs/react-connectivity-graphs",
-  "version": "5.3.2",
+  "version": "5.3.3",
   "description": "Network connectivity graphs with nodes and edges",
   "type": "module",
   "keywords": [

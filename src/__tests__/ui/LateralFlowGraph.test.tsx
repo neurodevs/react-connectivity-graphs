@@ -455,6 +455,171 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         )
     }
 
+    @test()
+    protected static async wrapsLongGroupNamesOntoSeveralLines() {
+        this.renderGroups([['Insular and somatosensory cortex', 6]])
+
+        assert.isEqualDeep(
+            this.groupLabels.map(({ data }) => [
+                data.label,
+                (data.style as unknown as Record<string, string>).whiteSpace,
+            ]),
+            [
+                ['Insular and\nsomatosensory\ncortex', 'pre'],
+                ['Insular and\nsomatosensory\ncortex', 'pre'],
+            ],
+            'Did not wrap a long group name onto several lines!'
+        )
+    }
+
+    @test()
+    protected static async breaksWordsTooLongForALine() {
+        this.renderGroups([['Electroencephalography', 4]])
+
+        assert.isEqual(
+            this.groupLabels[0].data.label,
+            'Electroencephalo\ngraphy',
+            'Did not break a word too long for a line!'
+        )
+    }
+
+    @test()
+    protected static async keepsThalamocorticalOnOneLine() {
+        this.renderGroups([['Thalamocortical gate', 1]])
+
+        assert.isEqual(
+            this.groupLabels[0].data.label,
+            'Thalamocortical\ngate',
+            'Did not keep "Thalamocortical" on one line!'
+        )
+    }
+
+    @test()
+    protected static async centersWrappedGroupNames() {
+        this.renderGroups([['Insular and somatosensory cortex', 6]])
+
+        const style = this.groupLabels[0].data.style as unknown as Record<
+            string,
+            string | number
+        >
+
+        assert.isEqualDeep(
+            [style.display, style.alignItems, style.lineHeight],
+            ['flex', 'center', 1.2],
+            'Did not center a wrapped group name!'
+        )
+    }
+
+    @test()
+    protected static async keepsGroupNamesClearOfTheirDividers() {
+        const longName = 'Insular and somatosensory cortex of both sides'
+        const crowded = [1, 2, 5, 22, 60, 200].flatMap((count) => [
+            Array.from({ length: count }, (): [string, number] => [
+                longName,
+                1,
+            ]),
+            Array.from({ length: count }, (_, idx): [string, number] => [
+                idx % 2 ? longName : 'Short',
+                (idx % 4) + 1,
+            ]),
+        ])
+
+        const overlapping = crowded.filter((groups) => {
+            this.renderGroups(
+                groups.map(([name, size], idx) => [`${name} ${idx}`, size])
+            )
+            return !this.groupNamesFitBetweenDividers
+        })
+
+        assert.isEqualDeep(
+            overlapping.map(({ length }) => length),
+            [],
+            'Did not keep group names clear of their dividers!'
+        )
+    }
+
+    @test()
+    protected static async keepsThePlacesOfNodesWhenGroupsAreShown() {
+        const groups: [string, number][] = [
+            ['Insular and somatosensory cortex', 1],
+            ['Thalamus', 1],
+        ]
+
+        this.renderGroups(groups, false)
+        const hidden = this.nodeTransforms
+
+        this.renderGroups(groups)
+
+        assert.isEqualDeep(
+            this.nodeTransforms,
+            hidden,
+            'Did not keep the places of nodes when groups were shown!'
+        )
+    }
+
+    @test()
+    protected static async drawsNodesAroundTheMiddleOfAWidenedGroup() {
+        this.renderGroups([
+            ['Insular and somatosensory cortex', 1],
+            ['Thalamus', 3],
+        ])
+
+        const [node] = lastFakeGraphRendererProps?.nodes ?? []
+
+        assert.isEqual(
+            this.rotationOf(node.data.style.transform),
+            this.rotationOf(this.groupLabels[0].data.style.transform),
+            'Did not draw a lone node at the middle of its widened group!'
+        )
+    }
+
+    private static renderGroups(
+        groups: [name: string, size: number][],
+        showsGroups = true
+    ) {
+        this.result?.unmount()
+
+        this.render({
+            nodes: groups.flatMap(([group, size], groupIdx) =>
+                Array.from({ length: size }, (_, idx) => ({
+                    id: `n${groupIdx}-${idx}`,
+                    label: 'N',
+                    abbreviation: 'N',
+                    group,
+                }))
+            ),
+            edges: [],
+            showsGroups,
+        })
+    }
+
+    private static get nodeTransforms() {
+        return (lastFakeGraphRendererProps?.nodes ?? [])
+            .filter(({ id }) => /^n\d/.test(id))
+            .map(({ data }) => data.style.transform)
+    }
+
+    private static get groupNamesFitBetweenDividers() {
+        const onRight = ({ id }: { id: string }) => id.endsWith('-right')
+        const degreesOf = ({ data }: EnrichedNode) =>
+            this.rotationOf(data.style.transform)
+        const dividers = this.dividers.filter(onRight).map(degreesOf)
+        const lineHeightPx = 0.9 * 16 * 1.2
+
+        return this.groupLabels.filter(onRight).every((label) => {
+            const degrees = degreesOf(label)
+            const { x, y } = label.position
+            const innerEdgePx =
+                2 * Math.hypot(x - 4, y - 4) - this.nodeWidthRem / 2
+            const heightPx = label.data.label.split('\n').length * lineHeightPx
+
+            return dividers.every((divider) => {
+                const radians = (Math.abs(divider - degrees) * Math.PI) / 180
+                return innerEdgePx * radians >= heightPx / 2 - 0.01
+            })
+        })
+    }
+
     private static get dividerGeometry() {
         return this.dividers.map(({ data }) => {
             const style = data.style as unknown as Record<string, string>
