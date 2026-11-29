@@ -100,11 +100,13 @@ function edgesFollowedFrom(
 
 function edgesByStream(edges: TraceableEdge[]) {
     const visible = edges.filter(({ style }) => style.opacity !== 0)
-    const streams = new Set(visible.map(({ stream }) => stream))
+    const streams = new Set(visible.flatMap(({ stream }) => stream))
 
     return [...streams].map((stream) =>
         visible.filter(
-            (edge) => edge.stream === undefined || edge.stream === stream
+            (edge) =>
+                edge.stream === undefined ||
+                [edge.stream].flat().some((carried) => carried === stream)
         )
     )
 }
@@ -122,6 +124,6 @@ export interface TraceableEdge {
     id: string
     source: string
     target: string
-    stream?: string
+    stream?: string | string[]
     style: { opacity?: number }
 }

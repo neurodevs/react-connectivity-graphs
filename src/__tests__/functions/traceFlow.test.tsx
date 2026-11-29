@@ -94,6 +94,35 @@ export default class TraceFlowTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async tracesConnectionsThatCarryTheTracedStreamAmongOthers() {
+        const edges = [
+            { ...this.streamedEdge('a', 'relay', 'x') },
+            { ...this.streamedEdge('b', 'relay', 'z') },
+            { ...this.streamedEdge('relay', 'end', ['x', 'y']) },
+        ]
+
+        assert.isEqualDeep(
+            [
+                [...traceThrough(edges, 'a').nodeIds],
+                [...traceThrough(edges, 'b').nodeIds],
+            ],
+            [
+                ['a', 'relay', 'end'],
+                ['b', 'relay'],
+            ],
+            'Did not trace connections that carry the stream among others!'
+        )
+    }
+
+    private static streamedEdge(
+        source: string,
+        target: string,
+        stream: string | string[]
+    ) {
+        return { id: `${source}-${target}`, source, target, stream, style: {} }
+    }
+
+    @test()
     protected static async endsWhereALoopReturns() {
         this.assertTraces(
             this.edgesOf('a>b', 'b>c', 'c>a'),

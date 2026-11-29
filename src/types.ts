@@ -15,5 +15,5 @@ export interface SimpleEdge {
 
 export interface LateralizedEdge extends SimpleEdge {
     side: 'ipsilateral' | 'contralateral' | 'bilateral'
-    stream?: string
+    stream?: string | string[]
 }

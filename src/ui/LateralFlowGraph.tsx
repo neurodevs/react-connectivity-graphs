@@ -819,7 +819,7 @@ export interface EnrichedEdge extends SimpleEdge {
     type: string
     animated: boolean
     style: EnrichedEdgeStyle
-    stream?: string
+    stream?: string | string[]
     data?: SideArcShape
 }
 
