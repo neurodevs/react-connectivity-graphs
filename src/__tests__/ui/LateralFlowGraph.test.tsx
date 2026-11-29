@@ -239,6 +239,263 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async keepsOnlyWhatAClickedStructureCanReachOrBeReachedFrom() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+
+        assert.isEqualDeep(
+            this.reachableIds,
+            ['ct-left', 'idfp-right', 'sp-left'],
+            'Did not keep the pathway across the midline to its end!'
+        )
+    }
+
+    @test()
+    protected static async tracesOnlyTheClickedStructureUntilAnotherIsHovered() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+
+        assert.isEqualDeep(
+            this.tracedIds,
+            ['ct-left'],
+            'Did not trace only the clicked structure!'
+        )
+    }
+
+    @test()
+    protected static async tracesBetweenTheClickedAndHoveredStructures() {
+        this.renderTraceable()
+        this.clickNode('idfp-right')
+        this.hoverStructure('sp-left')
+
+        assert.isEqualDeep(
+            this.tracedIds,
+            ['idfp-right', 'sp-left'],
+            'Did not trace between the clicked and hovered structures!'
+        )
+    }
+
+    @test()
+    protected static async tracesOnlyTheClickedStructureAfterLeavingTheHoveredOne() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+        this.hoverStructure('idfp-right')
+        this.leaveNode('idfp-right')
+
+        assert.isEqualDeep(
+            this.tracedIds,
+            ['ct-left'],
+            'Kept tracing to a structure that is no longer hovered!'
+        )
+    }
+
+    @test()
+    protected static async tracesNothingToAnUnreachableHoveredStructure() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+        this.hoverStructure('cu-left')
+
+        assert.isEqualDeep(
+            this.tracedIds,
+            ['ct-left'],
+            'Traced to a structure that cannot be reached!'
+        )
+    }
+
+    @test()
+    protected static async keepsWhatIsReachableWhileHovering() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+        this.hoverStructure('sp-left')
+
+        assert.isEqualDeep(
+            this.reachableIds,
+            ['ct-left', 'idfp-right', 'sp-left'],
+            'Hovering changed what is reachable!'
+        )
+    }
+
+    @test()
+    protected static async tracesNothingBeforeAStructureIsClicked() {
+        this.renderTraceable()
+        this.hoverStructure('sp-left')
+
+        assert.isUndefined(this.tracedIds, 'Traced before a click!')
+    }
+
+    @test()
+    protected static async movesTheLockToAnotherClickedStructure() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+        this.clickNode('sp-left')
+
+        this.assertLockedOnto('sp-left', [
+            'ct-left',
+            'cu-left',
+            'idfp-right',
+            'sp-left',
+        ])
+    }
+
+    @test()
+    protected static async movesTheLockToAnUnreachableClickedStructure() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+        this.clickNode('cu-left')
+
+        this.assertLockedOnto('cu-left', ['cu-left', 'sp-left'])
+    }
+
+    @test()
+    protected static async stopsTracingWhenTheSameStructureIsClicked() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+        this.clickNode('ct-left')
+
+        assert.isUndefined(
+            this.tracedIds ?? this.reachableIds,
+            'Did not stop tracing!'
+        )
+    }
+
+    @test()
+    protected static async stopsTracingWhenTheBackgroundIsClicked() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+
+        act(() => {
+            lastFakeGraphRendererProps?.onPaneClick?.({} as React.MouseEvent)
+        })
+
+        assert.isUndefined(
+            this.tracedIds ?? this.reachableIds,
+            'Did not stop tracing!'
+        )
+    }
+
+    @test()
+    protected static async tracesNothingFromDecorationsOrTheMidline() {
+        this.renderTraceable()
+        this.clickNode('top-midline')
+        this.clickNode('group-divider-1-left', { isDecoration: true })
+
+        assert.isUndefined(
+            this.tracedIds ?? this.reachableIds,
+            'Traced from a decoration!'
+        )
+    }
+
+    @test()
+    protected static async stopsTracingAStructureThatIsRemoved() {
+        this.renderTraceable()
+        this.clickNode('ct-left')
+
+        const { nodes, edges } = this.traceableOptions
+
+        act(() => {
+            this.result.rerender(
+                <LateralFlowGraph
+                    nodes={nodes.slice(1)}
+                    edges={edges.slice(1)}
+                />
+            )
+        })
+
+        assert.isUndefined(
+            this.tracedIds ?? this.reachableIds,
+            'Traced a removed structure!'
+        )
+    }
+
+    @test()
+    protected static async tracesInsteadOfPinningHoversOnClick() {
+        assert.isFalse(
+            lastFakeGraphRendererProps?.pinsHoverOnClick as boolean,
+            'Did not turn off pinning hovers on click!'
+        )
+    }
+
+    private static renderTraceable() {
+        this.result = this.render(this.traceableOptions)
+    }
+
+    private static get traceableOptions(): LateralFlowGraphProps {
+        const node = (id: string) => ({ id, label: id, abbreviation: id })
+
+        return {
+            nodes: ['ct', 'sp', 'idfp', 'cu'].map(node),
+            edges: [
+                {
+                    id: 'ct-sp',
+                    source: 'ct',
+                    target: 'sp',
+                    side: 'ipsilateral',
+                    stream: 'C-tactile',
+                },
+                {
+                    id: 'sp-idfp',
+                    source: 'sp',
+                    target: 'idfp',
+                    side: 'contralateral',
+                    stream: 'C-tactile',
+                },
+                {
+                    id: 'sp-cu',
+                    source: 'sp',
+                    target: 'cu',
+                    side: 'ipsilateral',
+                    stream: 'Aβ',
+                },
+            ],
+        }
+    }
+
+    private static clickNode(id: string, data = {}) {
+        act(() => {
+            lastFakeGraphRendererProps?.onNodeClick?.(
+                {} as React.MouseEvent,
+                { id, data } as Node
+            )
+        })
+    }
+
+    private static hoverStructure(id: string) {
+        act(() => {
+            lastFakeGraphRendererProps?.onNodeMouseEnter?.(
+                {} as React.MouseEvent,
+                { id, data: {} } as Node
+            )
+        })
+    }
+
+    private static leaveNode(id: string) {
+        act(() => {
+            lastFakeGraphRendererProps?.onNodeMouseLeave?.(
+                {} as React.MouseEvent,
+                { id, data: {} } as Node
+            )
+        })
+    }
+
+    private static assertLockedOnto(id: string, reachable: string[]) {
+        assert.isEqualDeep(
+            { traced: this.tracedIds, reachable: this.reachableIds },
+            { traced: [id], reachable },
+            'Did not move the lock to the clicked structure!'
+        )
+    }
+
+    private static get reachableIds() {
+        const reachable = lastFakeGraphRendererProps?.reachable
+        return reachable && [...reachable.nodeIds].sort()
+    }
+
+    private static get tracedIds() {
+        const trace = lastFakeGraphRendererProps?.trace
+        return trace && [...trace.nodeIds].sort()
+    }
+
+    @test()
     protected static async dimsNodesOnBothSides() {
         this.render({
             nodes: this.simpleNodes.map((node) => ({

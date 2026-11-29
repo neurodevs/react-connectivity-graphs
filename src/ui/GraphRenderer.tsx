@@ -22,6 +22,7 @@ import PreformattedNode from './PreformattedNode.js'
 import ReciprocalEdge from './ReciprocalEdge.js'
 import RotatableNode from './RotatableNode.js'
 import SideArcEdge from './SideArcEdge.js'
+import { Trace } from './traceFlow.js'
 
 export interface GraphRendererProps {
     nodes: EnrichedNode[]
@@ -32,6 +33,10 @@ export interface GraphRendererProps {
     onEdgeClick?: (event: MouseEvent, edge: Edge) => void
     onEdgeMouseEnter?: (event: MouseEvent, edge: Edge) => void
     onEdgeMouseLeave?: (event: MouseEvent, edge: Edge) => void
+    onPaneClick?: (event: MouseEvent) => void
+    trace?: Trace
+    reachable?: Trace
+    pinsHoverOnClick?: boolean
     minZoom?: number
     viewPadding?: number
     viewport?: Viewport
@@ -39,6 +44,9 @@ export interface GraphRendererProps {
 }
 
 export const highlightColor = 'dodgerblue'
+
+const fadedOpacity = 0.2
+const dimmedOpacity = 0.4
 
 export const nodeTypes: CustomNodeTypes = {
     rotatableNode: RotatableNode,
@@ -59,6 +67,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     onEdgeClick,
     onEdgeMouseEnter,
     onEdgeMouseLeave,
+    onPaneClick,
+    trace,
+    reachable,
+    pinsHoverOnClick = true,
     minZoom = 1,
     viewPadding = 0.2,
     viewport,
@@ -92,7 +104,14 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 
     useEffect(() => {
         updateStyleOnHover()
-    }, [hoveredNodeId, hoveredEdgeId])
+    }, [
+        hoveredNodeId,
+        hoveredEdgeId,
+        trace,
+        reachable,
+        initialNodes,
+        initialEdges,
+    ])
 
     return (
         <div
@@ -112,6 +131,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 onEdgeClick={onEdgeClick}
                 onEdgeMouseEnter={handleEdgeMouseEnter}
                 onEdgeMouseLeave={handleEdgeMouseLeave}
+                onPaneClick={onPaneClick}
                 onInit={setRfInstance}
                 panOnDrag={false}
                 panOnScroll={false}
@@ -163,6 +183,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 {
                     color: data.style.color,
                     borderColor: data.style.borderColor,
+                    opacity: data.style.opacity,
                 },
             ])
         )
@@ -170,7 +191,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 
     function setOriginalEdgeStyles() {
         originalEdgeStylesRef.current = Object.fromEntries(
-            initialEdges.map(({ id, style }) => [id, { stroke: style.stroke }])
+            initialEdges.map(({ id, style }) => [
+                id,
+                { stroke: style.stroke, opacity: style.opacity },
+            ])
         )
     }
 
@@ -181,9 +205,10 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 
     function highlightNodes(current: EnrichedNode[]) {
         return current.map((node) => {
-            const shouldHighlight =
-                hoveredNodeId &&
-                (node.id === hoveredNodeId || isConnectedToHovered(node.id))
+            const shouldHighlight = trace
+                ? trace.nodeIds.has(node.id)
+                : hoveredNodeId &&
+                  (node.id === hoveredNodeId || isConnectedToHovered(node.id))
 
             const original = originalNodeStylesRef.current[node.id]
 
@@ -210,15 +235,78 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 data: {
                     ...node.data,
                     label,
-                    style: {
-                        ...node.data.style!,
-                        color,
-                        borderColor,
-                        fontSize,
-                    },
+                    style: withOpacity(
+                        {
+                            ...node.data.style,
+                            color,
+                            borderColor,
+                            fontSize,
+                        },
+                        opacityOf(original.opacity, emphasisOfNode(node))
+                    ),
                 },
             }
         })
+    }
+
+    function isFadedNode({ id }: EnrichedNode) {
+        return (
+            reachable !== undefined &&
+            !midlineNodeIds.includes(id) &&
+            !reachable.nodeIds.has(id)
+        )
+    }
+
+    function isFadedEdge({ id, source }: Pick<Edge, 'id' | 'source'>) {
+        return (
+            reachable !== undefined &&
+            !midlineNodeIds.includes(source) &&
+            !reachable.edgeIds.has(id)
+        )
+    }
+
+    function emphasisOfNode(node: EnrichedNode): Emphasis {
+        if (isFadedNode(node)) {
+            return 'faded'
+        }
+        if (trace?.nodeIds.has(node.id)) {
+            return 'traced'
+        }
+
+        const { source, target } = findHoveredReachableEdge() ?? {}
+        const isDimmed =
+            isTracing() &&
+            !midlineNodeIds.includes(node.id) &&
+            ![source, target].includes(node.id)
+
+        return isDimmed ? 'dimmed' : 'plain'
+    }
+
+    function emphasisOfEdge(edge: EnrichedEdge): Emphasis {
+        if (isFadedEdge(edge)) {
+            return 'faded'
+        }
+        if (trace?.edgeIds.has(edge.id)) {
+            return 'traced'
+        }
+
+        const isDimmed =
+            isTracing() &&
+            !midlineNodeIds.includes(edge.source) &&
+            edge.id !== hoveredEdgeId
+
+        return isDimmed ? 'dimmed' : 'plain'
+    }
+
+    function isTracing() {
+        const isTracingPathway = trace !== undefined && trace.edgeIds.size > 0
+        return isTracingPathway || findHoveredReachableEdge() !== undefined
+    }
+
+    function findHoveredReachableEdge() {
+        return reachable?.edgeIds.has(hoveredEdgeId ?? '')
+            ? edges.find(({ id }) => id === hoveredEdgeId)
+            : undefined
     }
 
     function isConnectedToHovered(nodeId: string) {
@@ -231,11 +319,13 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
 
     function highlightEdges(current: EnrichedEdge[]) {
         return current.map((edge) => {
-            const shouldHighlight =
-                edge.id === hoveredEdgeId ||
-                (hoveredNodeId &&
-                    (edge.source === hoveredNodeId ||
-                        edge.target === hoveredNodeId))
+            const shouldHighlight = trace
+                ? trace.edgeIds.has(edge.id) ||
+                  (edge.id === hoveredEdgeId && !isFadedEdge(edge))
+                : edge.id === hoveredEdgeId ||
+                  (hoveredNodeId &&
+                      (edge.source === hoveredNodeId ||
+                          edge.target === hoveredNodeId))
 
             const original = originalEdgeStylesRef.current[edge.id]
 
@@ -246,11 +336,14 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
             const stroke = shouldHighlight ? highlightColor : original.stroke
 
             return {
-                ...edge,
-                style: {
-                    ...edge.style,
-                    stroke,
-                },
+                ...withZIndex(
+                    edge,
+                    isFadedEdge(edge) ? behindOtherEdges : undefined
+                ),
+                style: withOpacity(
+                    { ...edge.style, stroke },
+                    opacityOf(original.opacity, emphasisOfEdge(edge))
+                ),
             }
         })
     }
@@ -258,10 +351,12 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     function useCallbackNodeClick() {
         return useCallback(
             (event: MouseEvent, node: Node) => {
-                disableHoverRef.current = !disableHoverRef.current
+                if (pinsHoverOnClick) {
+                    disableHoverRef.current = !disableHoverRef.current
+                }
                 onNodeClick?.(event, node)
             },
-            [onNodeClick]
+            [onNodeClick, pinsHoverOnClick]
         )
     }
 
@@ -316,13 +411,13 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     function useCallbackEdgeMouseEnter() {
         return useCallback(
             (event: MouseEvent, edge: Edge) => {
-                if (isInvisible(edge)) {
+                if (isInvisible(edge) || isFadedEdge(edge)) {
                     return
                 }
                 setHoveredEdgeId(edge.id)
                 onEdgeMouseEnter?.(event, edge)
             },
-            [onEdgeMouseEnter]
+            [onEdgeMouseEnter, reachable]
         )
     }
 
@@ -340,11 +435,47 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     }
 
     function shouldIgnoreHoverForNode(nodeId: string) {
-        return ['bottom-midline', 'top-midline'].includes(nodeId)
+        return midlineNodeIds.includes(nodeId)
     }
 }
 
 export default GraphRenderer
+
+const midlineNodeIds = ['bottom-midline', 'top-midline']
+
+const behindOtherEdges = -1
+
+type Emphasis = 'faded' | 'dimmed' | 'plain' | 'traced'
+
+function opacityOf(original: number | undefined, emphasis: Emphasis) {
+    if (original === 0) {
+        return original
+    }
+
+    switch (emphasis) {
+        case 'faded':
+            return fadedOpacity
+        case 'dimmed':
+            return Math.min(original ?? 1, dimmedOpacity)
+        case 'traced':
+            return undefined
+        case 'plain':
+            return original
+    }
+}
+
+function withOpacity<Style extends { opacity?: number }>(
+    style: Style,
+    opacity?: number
+) {
+    const { opacity: _previous, ...rest } = style
+    return (opacity === undefined ? rest : { ...rest, opacity }) as Style
+}
+
+function withZIndex(edge: EnrichedEdge & { zIndex?: number }, zIndex?: number) {
+    const { zIndex: _previous, ...rest } = edge
+    return zIndex === undefined ? rest : { ...rest, zIndex }
+}
 
 function isDecoration(node: Node) {
     return (
@@ -378,6 +509,7 @@ export type HighlightNodeStyles = Record<
     {
         color: string
         borderColor: string
+        opacity?: number
     }
 >
 
@@ -385,6 +517,7 @@ export type HighlightEdgeStyles = Record<
     string,
     {
         stroke: string
+        opacity?: number
     }
 >
 

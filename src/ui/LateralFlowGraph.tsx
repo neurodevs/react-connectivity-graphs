@@ -19,6 +19,7 @@ import layoutLateralFlow, {
     Place,
 } from './layoutLateralFlow.js'
 import { SideArcShape } from './SideArcEdge.js'
+import { Trace, traceBetween, traceThrough } from './traceFlow.js'
 
 export interface LateralFlowGraphProps {
     nodes: SimpleNode[]
@@ -37,6 +38,9 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 }) => {
     const [isDividerHovered, setIsDividerHovered] = useState(false)
     const isRevealingGroups = showsGroups || isDividerHovered
+
+    const [clickedId, setClickedId] = useState<string>()
+    const [hoveredId, setHoveredId] = useState<string>()
 
     const revealedNodeOpacity = 0.2
     const revealedEdgeOpacity = 0.1
@@ -147,6 +151,23 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         return enrichGraph()
     }, [graphContent, isRevealingGroups, layout])
 
+    const lockedId = enrichedNodes.find(
+        ({ id, data }) => id === clickedId && !isDecorationOrMidline(id, data)
+    )?.id
+
+    const reachable = useMemo(
+        () =>
+            lockedId === undefined
+                ? undefined
+                : traceThrough(enrichedEdges, lockedId),
+        [enrichedEdges, lockedId]
+    )
+
+    const trace = useMemo(
+        () => reachable && traceFromLocked(lockedId!, reachable),
+        [reachable, hoveredId]
+    )
+
     const canvasWidthPx = Math.max(widthPx, layout.widthPx)
     const viewportX = canvasWidthPx / 2
     const viewportY = layout.heightPx / 2
@@ -181,13 +202,26 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                         onNodeMouseEnter={(_, node) => {
                             if (isDivider(node.id)) {
                                 setIsDividerHovered(true)
+                            } else {
+                                setHoveredId(node.id)
                             }
                         }}
                         onNodeMouseLeave={(_, node) => {
                             if (isDivider(node.id)) {
                                 setIsDividerHovered(false)
+                            } else {
+                                setHoveredId(undefined)
                             }
                         }}
+                        onNodeClick={(_, { id, data }) => {
+                            if (!isDecorationOrMidline(id, data)) {
+                                setClickedId(id === lockedId ? undefined : id)
+                            }
+                        }}
+                        onPaneClick={() => setClickedId(undefined)}
+                        trace={trace}
+                        reachable={reachable}
+                        pinsHoverOnClick={false}
                         onEdgeMouseEnter={onEdgeMouseEnter}
                         onEdgeMouseLeave={onEdgeMouseLeave}
                     />
@@ -218,6 +252,17 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             </div>
         </div>
     )
+
+    function traceFromLocked(lockedId: string, reachable: Trace): Trace {
+        const isTracingToHovered =
+            hoveredId !== undefined &&
+            hoveredId !== lockedId &&
+            reachable.nodeIds.has(hoveredId)
+
+        return isTracingToHovered
+            ? traceBetween(enrichedEdges, lockedId, hoveredId)
+            : { nodeIds: new Set([lockedId]), edgeIds: new Set() }
+    }
 
     function throwIfEdgesAndZeroNodes() {
         if (edges.length > 0 && nodes.length === 0) {
@@ -634,6 +679,13 @@ function linesOf(name: string) {
     }, [])
 }
 
+function isDecorationOrMidline(
+    nodeId: string,
+    { isDecoration }: { isDecoration?: boolean }
+) {
+    return isDecoration === true || nodeId.endsWith('-midline')
+}
+
 function isDivider(nodeId: string) {
     return nodeId.startsWith('group-divider-')
 }
@@ -725,6 +777,7 @@ export interface EnrichedEdge extends SimpleEdge {
     type: string
     animated: boolean
     style: EnrichedEdgeStyle
+    stream?: string
     data?: SideArcShape
     markerEnd?: EdgeMarker
 }

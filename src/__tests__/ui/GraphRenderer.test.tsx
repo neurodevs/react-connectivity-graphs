@@ -1,5 +1,5 @@
 import { test, assert } from '@neurodevs/node-tdd'
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import {
     Edge,
     ReactFlow,
@@ -12,11 +12,15 @@ import FakeReactFlow, {
     lastFakeReactFlowProps,
 } from '../../testDoubles/FakeReactFlow.js'
 import FakeReactFlowInstance from '../../testDoubles/FakeReactFlowInstance.js'
-import GraphRenderer, { setReactFlowComponent } from '../../ui/GraphRenderer.js'
+import GraphRenderer, {
+    GraphRendererProps,
+    setReactFlowComponent,
+} from '../../ui/GraphRenderer.js'
 import { EnrichedEdge, EnrichedNode } from '../../ui/LateralFlowGraph.js'
 import PreformattedNode from '../../ui/PreformattedNode.js'
 import ReciprocalEdge from '../../ui/ReciprocalEdge.js'
 import SideArcEdge from '../../ui/SideArcEdge.js'
+import { Trace } from '../../ui/traceFlow.js'
 import RotatableNode from '../../ui/RotatableNode.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
@@ -402,6 +406,389 @@ export default class GraphRendererTest extends AbstractPackageTest {
                 style2.stroke === this.highlightRgbColor,
             `Should highlight connected edges color on mouse enter!\n\nstyle1.stroke: ${style1.stroke}\n\nstyle2.stroke:${style2.stroke}`
         )
+    }
+
+    @test()
+    protected static async highlightsTracedNodesWithTheirFullNames() {
+        this.renderTraced()
+
+        const { label, style } = this.lastNode('1').data
+
+        assert.isEqualDeep(
+            { label, color: style.color, opacity: style.opacity },
+            {
+                label: 'Node 1',
+                color: this.highlightStrColor,
+                opacity: undefined,
+            },
+            'Did not highlight a traced node!'
+        )
+    }
+
+    @test()
+    protected static async fadesUnreachableNodes() {
+        this.renderTraced()
+
+        assert.isEqual(
+            this.lastNode('3').data.style.opacity,
+            this.fadedOpacity,
+            'Did not fade an unreachable node!'
+        )
+    }
+
+    @test()
+    protected static async leavesReachableNodesOffTheTraceAsTheyWere() {
+        this.renderLocked()
+
+        const { label, style } = this.lastNode('4').data
+
+        assert.isEqualDeep(
+            { label, color: style.color, opacity: style.opacity },
+            { label: 'N4', color: 'black', opacity: undefined },
+            'Changed a reachable node that is not traced!'
+        )
+    }
+
+    @test()
+    protected static async highlightsAHoveredReachableEdge() {
+        this.renderLocked()
+        this.hoverTracedEdge('2-4')
+
+        assert.isEqual(
+            this.lastEdge('2-4').style.stroke,
+            this.highlightStrColor,
+            'Did not highlight a hovered reachable edge!'
+        )
+    }
+
+    @test()
+    protected static async highlightsNoHoveredUnreachableEdge() {
+        this.renderTraced()
+        this.hoverTracedEdge('2-3')
+
+        assert.isEqual(
+            this.lastEdge('2-3').style.stroke,
+            'black',
+            'Highlighted an unreachable edge!'
+        )
+    }
+
+    @test()
+    protected static async dimsReachableNodesOffTheTraceWhileTracing() {
+        this.renderTraced()
+
+        assert.isEqual(
+            this.lastNode('4').data.style.opacity,
+            this.dimmedOpacity,
+            'Did not dim a reachable node off the trace!'
+        )
+    }
+
+    @test()
+    protected static async dimsNothingReachableWhileOnlyLocked() {
+        this.renderLocked()
+
+        assert.isEqualDeep(
+            [
+                ...['1', '2', '4'].map(
+                    (id) => this.lastNode(id).data.style.opacity
+                ),
+                ...['1-2', '2-4'].map((id) => this.lastEdge(id).style.opacity),
+            ],
+            [undefined, undefined, undefined, undefined, undefined],
+            'Dimmed something reachable before tracing!'
+        )
+    }
+
+    @test()
+    protected static async dimsAllButTheEndsOfAHoveredReachableEdge() {
+        this.renderLocked()
+        this.hoverTracedEdge('2-4')
+
+        assert.isEqualDeep(
+            [
+                ...['1', '2', '4'].map(
+                    (id) => this.lastNode(id).data.style.opacity
+                ),
+                ...['1-2', '2-4'].map((id) => this.lastEdge(id).style.opacity),
+            ],
+            [undefined, undefined, undefined, this.dimmedOpacity, undefined],
+            'Did not dim all but the hovered edge and its ends!'
+        )
+    }
+
+    @test()
+    protected static async dimsNothingForAHoveredUnreachableEdge() {
+        this.renderLocked()
+        this.hoverTracedEdge('2-3')
+
+        assert.isUndefined(
+            this.lastEdge('2-4').style.opacity,
+            'Dimmed a reachable edge for an unreachable one!'
+        )
+    }
+
+    @test()
+    protected static async reportsNoHoverOfAnUnreachableEdge() {
+        const reported = this.reportHoversOf('2-3')
+        assert.isEqualDeep(reported, [], 'Reported an unreachable edge!')
+    }
+
+    @test()
+    protected static async reportsTheHoverOfAReachableEdge() {
+        const reported = this.reportHoversOf('2-4')
+        assert.isEqualDeep(reported, ['2-4'], 'Did not report an edge!')
+    }
+
+    @test()
+    protected static async drawsUnreachableEdgesBehindReachableOnes() {
+        this.renderTraced()
+
+        assert.isEqualDeep(
+            ['1-2', '2-3', '2-4'].map(
+                (id) => (this.lastEdge(id) as Edge).zIndex
+            ),
+            [undefined, -1, undefined],
+            'Did not draw unreachable edges behind reachable ones!'
+        )
+    }
+
+    @test()
+    protected static async restoresTheOrderOfEdgesWhenNoLongerTraced() {
+        const { rerender } = this.renderTraced()
+        act(() => rerender(this.tracedElement({ isTraced: false })))
+
+        assert.isUndefined(
+            (this.lastEdge('2-3') as Edge).zIndex,
+            'Did not restore the order of edges!'
+        )
+    }
+
+    @test()
+    protected static async highlightsTracedEdgesAndFadesUnreachableOnes() {
+        this.renderTraced()
+
+        const styles = this.lastEdges.map(({ style }) => [
+            style.stroke,
+            style.opacity,
+        ])
+
+        assert.isEqualDeep(
+            styles,
+            [
+                [this.highlightStrColor, undefined],
+                ['black', this.fadedOpacity],
+                ['black', 0],
+                ['black', this.dimmedOpacity],
+            ],
+            'Did not style edges by the trace!'
+        )
+    }
+
+    @test()
+    protected static async keepsTheTraceWhileAnotherNodeIsHovered() {
+        this.renderTraced()
+
+        act(() => {
+            lastFakeReactFlowProps?.onNodeMouseEnter?.(
+                {} as React.MouseEvent,
+                { id: '3', data: {} } as any
+            )
+        })
+
+        assert.isEqual(
+            this.lastNode('3').data.label,
+            'N3',
+            'Hovering changed what is traced!'
+        )
+    }
+
+    @test()
+    protected static async restoresTheGraphWhenNoLongerTraced() {
+        const { rerender } = this.renderTraced()
+        act(() => rerender(this.tracedElement({ isTraced: false })))
+
+        assert.isEqualDeep(
+            [
+                this.lastNode('1').data.style.color,
+                this.lastNode('3').data.style.opacity,
+                ...this.lastEdges.map(({ style }) => style.opacity),
+            ],
+            ['black', undefined, undefined, undefined, 0, undefined],
+            'Did not restore the graph!'
+        )
+    }
+
+    @test()
+    protected static async keepsTheTraceWhenTheGraphChanges() {
+        const { rerender } = this.renderTraced()
+        act(() => rerender(this.tracedElement()))
+
+        assert.isEqual(
+            this.lastNode('1').data.style.color,
+            this.highlightStrColor,
+            'Lost the trace when the graph changed!'
+        )
+    }
+
+    @test()
+    protected static async passesPaneClicksToReactFlow() {
+        const onPaneClick = () => {}
+
+        setReactFlowComponent(FakeReactFlow)
+        render(
+            <GraphRenderer nodes={[]} edges={[]} onPaneClick={onPaneClick} />
+        )
+
+        assert.isEqual(
+            lastFakeReactFlowProps?.onPaneClick,
+            onPaneClick,
+            'Did not pass pane clicks to ReactFlow!'
+        )
+    }
+
+    @test()
+    protected static async keepsHoveringAfterAClickWhenNotPinning() {
+        setReactFlowComponent(FakeReactFlow)
+        render(
+            <GraphRenderer
+                nodes={this.traceableNodes}
+                edges={[]}
+                pinsHoverOnClick={false}
+            />
+        )
+
+        const event = {} as React.MouseEvent
+        const node = { id: '1', data: {} } as any
+
+        act(() => lastFakeReactFlowProps?.onNodeClick?.(event, node))
+        act(() => lastFakeReactFlowProps?.onNodeMouseEnter?.(event, node))
+
+        assert.isEqual(
+            this.lastNode('1').data.label,
+            'Node 1',
+            'Clicking stopped hovering!'
+        )
+    }
+
+    private static renderTraced() {
+        setReactFlowComponent(FakeReactFlow)
+        return render(this.tracedElement())
+    }
+
+    private static tracedElement({ isTraced = true } = {}) {
+        return (
+            <GraphRenderer
+                nodes={this.traceableNodes}
+                edges={this.traceableEdges}
+                trace={isTraced ? this.traceOfTwo : undefined}
+                reachable={isTraced ? this.reachable : undefined}
+            />
+        )
+    }
+
+    private static renderLocked(
+        onEdgeMouseEnter?: GraphRendererProps['onEdgeMouseEnter']
+    ) {
+        setReactFlowComponent(FakeReactFlow)
+
+        return render(
+            <GraphRenderer
+                nodes={this.traceableNodes}
+                edges={this.traceableEdges}
+                trace={this.traceOfLock}
+                reachable={this.reachable}
+                onEdgeMouseEnter={onEdgeMouseEnter}
+            />
+        )
+    }
+
+    private static reportHoversOf(edgeId: string) {
+        const reported: string[] = []
+        this.renderLocked((_, { id }) => reported.push(id))
+        this.hoverTracedEdge(edgeId)
+
+        return reported
+    }
+
+    private static readonly traceOfLock: Trace = {
+        nodeIds: new Set(['1']),
+        edgeIds: new Set(),
+    }
+
+    private static readonly fadedOpacity = 0.2
+    private static readonly dimmedOpacity = 0.4
+
+    private static readonly traceOfTwo: Trace = {
+        nodeIds: new Set(['1', '2']),
+        edgeIds: new Set(['1-2']),
+    }
+
+    private static readonly reachable: Trace = {
+        nodeIds: new Set(['1', '2', '4']),
+        edgeIds: new Set(['1-2', '2-4']),
+    }
+
+    private static get traceableNodes() {
+        return ['1', '2', '3', '4'].map((id) => ({
+            id,
+            label: `Node ${id}`,
+            abbreviation: `N${id}`,
+            type: 'rotatableNode',
+            position: { x: 0, y: 0 },
+            style: {},
+            data: {
+                id,
+                label: `N${id}`,
+                sourcePosition: 'left',
+                targetPosition: 'left',
+                style: { color: 'black', borderColor: 'black' },
+            },
+        })) as unknown as EnrichedNode[]
+    }
+
+    private static get traceableEdges(): EnrichedEdge[] {
+        const edge = (source: string, target: string, opacity?: number) => ({
+            id: `${source}-${target}`,
+            source,
+            target,
+            type: 'default',
+            animated: true,
+            style: {
+                stroke: 'black',
+                strokeWidth: 1,
+                ...(opacity === undefined ? {} : { opacity }),
+            },
+        })
+
+        return [
+            edge('1', '2'),
+            edge('2', '3'),
+            edge('1', '3', 0),
+            edge('2', '4'),
+        ]
+    }
+
+    private static lastNode(id: string) {
+        const nodes = lastFakeReactFlowProps?.nodes as unknown as EnrichedNode[]
+        return nodes.find((node) => node.id === id)!
+    }
+
+    private static lastEdge(id: string) {
+        return this.lastEdges.find((edge) => edge.id === id)!
+    }
+
+    private static hoverTracedEdge(id: string) {
+        act(() => {
+            lastFakeReactFlowProps?.onEdgeMouseEnter?.(
+                {} as React.MouseEvent,
+                this.lastEdge(id) as unknown as Edge
+            )
+        })
+    }
+
+    private static get lastEdges() {
+        return lastFakeReactFlowProps?.edges as unknown as EnrichedEdge[]
     }
 
     @test()
