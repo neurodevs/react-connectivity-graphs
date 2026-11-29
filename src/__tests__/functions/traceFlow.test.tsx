@@ -3,7 +3,7 @@ import {
     traceBetween,
     traceThrough,
     TraceableEdge,
-} from '../../ui/traceFlow.js'
+} from '../../functions/traceFlow.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
 export default class TraceFlowTest extends AbstractPackageTest {

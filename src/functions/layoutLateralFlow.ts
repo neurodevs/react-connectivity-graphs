@@ -45,11 +45,13 @@ export default function layoutLateralFlow({
         nodeWidthPx,
         ...nodes.map(({ nameWidthPx }) => nameWidthPx)
     )
+    const sidePaddingPx =
+        availableWidthPx < narrowWidthPx ? narrowPaddingPx : edgePaddingPx
     const halfGapPx = Math.min(
         maxHalfGapPx,
         Math.max(
             minHalfGapPx,
-            Math.floor(availableWidthPx / 2 - labelWidthPx - edgePaddingPx)
+            Math.floor(availableWidthPx / 2 - labelWidthPx - sidePaddingPx)
         )
     )
     const runs = groupRunsOf(nodes)
@@ -84,7 +86,7 @@ export default function layoutLateralFlow({
     })
 
     return {
-        widthPx: 2 * Math.ceil(halfGapPx + labelWidthPx + edgePaddingPx),
+        widthPx: 2 * Math.ceil(halfGapPx + labelWidthPx + sidePaddingPx),
         heightPx: 2 * Math.ceil(midlineY + nodeHeightPx / 2 + edgePaddingPx),
         halfGapPx,
         nodes: places,
@@ -129,8 +131,10 @@ export const dividerHeightPx = 9.6
 
 const nodeSpacePx = 4.8
 const nameClearancePx = 2
-const minHalfGapPx = 80
+const minHalfGapPx = 24
 const maxHalfGapPx = 340
 const edgePaddingPx = 12
+const narrowWidthPx = 440
+const narrowPaddingPx = 4
 const midlineOverhangPx = 32
 const groupNameClearancePx = 4

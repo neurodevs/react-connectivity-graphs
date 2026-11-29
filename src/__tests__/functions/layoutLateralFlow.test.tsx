@@ -6,7 +6,7 @@ import layoutLateralFlow, {
     nodeHeightPx,
     nodeWidthPx,
     Place,
-} from '../../ui/layoutLateralFlow.js'
+} from '../../functions/layoutLateralFlow.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
 export default class LayoutLateralFlowTest extends AbstractPackageTest {
@@ -157,6 +157,44 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
         )
 
         this.assertNone(tooWide, 'Did not fit the available width!')
+    }
+
+    @test()
+    protected static async fitsNarrowScreens() {
+        const widths = [320, 362, 400, 440].map((availableWidthPx) => [
+            availableWidthPx,
+            this.layout(this.plain(5), availableWidthPx).widthPx,
+        ])
+
+        assert.isEqualDeep(
+            widths.filter(([available, width]) => width > available),
+            [],
+            'Did not fit narrow screens!'
+        )
+    }
+
+    @test()
+    protected static async movesColumnsCloserOnlyAsFarAsItMust() {
+        const gaps = [320, 362, 456, 640].map(
+            (width) => this.layout(this.plain(5), width).halfGapPx
+        )
+
+        assert.isEqualDeep(
+            gaps,
+            [28, 49, 88, 180],
+            'Did not move columns closer only as far as it must!'
+        )
+    }
+
+    @test()
+    protected static async keepsColumnsApartOnTheNarrowestScreens() {
+        const { halfGapPx } = this.layout(this.plain(5), 100)
+
+        assert.isEqual(
+            halfGapPx,
+            24,
+            'Did not keep columns apart on the narrowest screens!'
+        )
     }
 
     @test()

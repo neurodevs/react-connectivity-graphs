@@ -20,7 +20,7 @@ import { EnrichedEdge, EnrichedNode } from '../../ui/LateralFlowGraph.js'
 import PreformattedNode from '../../ui/PreformattedNode.js'
 import ReciprocalEdge from '../../ui/ReciprocalEdge.js'
 import SideArcEdge from '../../ui/SideArcEdge.js'
-import { Trace } from '../../ui/traceFlow.js'
+import { Trace } from '../../functions/traceFlow.js'
 import RotatableNode from '../../ui/RotatableNode.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 

@@ -18,9 +18,9 @@ import layoutLateralFlow, {
     nodeHeightPx,
     nodeWidthPx,
     Place,
-} from './layoutLateralFlow.js'
+} from '../functions/layoutLateralFlow.js'
 import { SideArcShape } from './SideArcEdge.js'
-import { Trace, traceBetween, traceThrough } from './traceFlow.js'
+import { Trace, traceBetween, traceThrough } from '../functions/traceFlow.js'
 
 export interface LateralFlowGraphProps {
     nodes: SimpleNode[]

@@ -22,7 +22,7 @@ import PreformattedNode from './PreformattedNode.js'
 import ReciprocalEdge from './ReciprocalEdge.js'
 import RotatableNode from './RotatableNode.js'
 import SideArcEdge from './SideArcEdge.js'
-import { Trace } from './traceFlow.js'
+import { Trace } from '../functions/traceFlow.js'
 
 export interface GraphRendererProps {
     nodes: EnrichedNode[]

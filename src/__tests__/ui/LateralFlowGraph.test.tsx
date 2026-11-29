@@ -29,7 +29,9 @@ import LateralFlowGraph, {
     waitForDwell,
     Side,
 } from '../../ui/LateralFlowGraph.js'
-import layoutLateralFlow, { nodeHeightPx } from '../../ui/layoutLateralFlow.js'
+import layoutLateralFlow, {
+    nodeHeightPx,
+} from '../../functions/layoutLateralFlow.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
 export default class LateralFlowGraphTest extends AbstractPackageTest {
