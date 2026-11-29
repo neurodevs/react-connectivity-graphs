@@ -980,6 +980,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     @test()
     protected static async wrapsLongGroupNamesOntoSeveralLines() {
+        setMeasureWidthPx(() => 640)
         this.renderGroups([['Insular and somatosensory cortex', 6]])
 
         assert.isEqualDeep(
@@ -996,7 +997,37 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async givesGroupNamesLongerLinesWhereThereIsRoom() {
+        setMeasureWidthPx(() => 960)
+        this.renderGroups([['Insular and somatosensory cortex', 6]])
+
+        assert.isEqualDeep(
+            this.groupLabels.map(({ data }) => [
+                data.label,
+                data.labelMaxWidthPx,
+            ]),
+            [
+                ['Insular and somatosensory\ncortex', 200],
+                ['Insular and somatosensory\ncortex', 200],
+            ],
+            'Did not give group names longer lines where there is room!'
+        )
+    }
+
+    @test()
+    protected static async keepsGroupNamesToTheNodeWidthWhereThereIsNoRoom() {
+        setMeasureWidthPx(() => 640)
+        this.renderGroups([['Thalamus', 1]])
+
+        assert.isUndefined(
+            this.groupLabels[0].data.labelMaxWidthPx,
+            'Did not keep group names to the node width!'
+        )
+    }
+
+    @test()
     protected static async breaksWordsTooLongForALine() {
+        setMeasureWidthPx(() => 640)
         this.renderGroups([['Electroencephalography', 4]])
 
         assert.isEqual(
@@ -1008,6 +1039,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     @test()
     protected static async keepsThalamocorticalOnOneLine() {
+        setMeasureWidthPx(() => 640)
         this.renderGroups([['Thalamocortical gate', 1]])
 
         assert.isEqual(

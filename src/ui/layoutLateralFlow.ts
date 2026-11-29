@@ -52,13 +52,16 @@ export default function layoutLateralFlow({
             Math.floor(availableWidthPx / 2 - labelWidthPx - edgePaddingPx)
         )
     )
-    const spans = nodes.map(({ nameHeightPx, fullNameHeightPx }) =>
-        Math.max(nodePitchPx, nameHeightPx + 2, fullNameHeightPx + 2)
+    const runs = groupRunsOf(nodes)
+    const pitchPx = Math.max(
+        nodeHeightPx + nodeSpacePx,
+        ...nodes.flatMap(({ nameHeightPx, fullNameHeightPx }) => [
+            nameHeightPx + nameClearancePx,
+            fullNameHeightPx + nameClearancePx,
+        ]),
+        ...runs.map((run) => pitchForGroupNameOf(run, nodes))
     )
-    const spares = groupRunsOf(nodes).map((run) =>
-        spareForNameOf(run, nodes, spans)
-    )
-    const lengthPx = sumOf(spans) + sumOf(spares)
+    const lengthPx = nodes.length * pitchPx
     const midlineY = lengthPx / 2 + midlineOverhangPx
 
     const placeAt = (alongPx: number): Place => ({
@@ -67,23 +70,15 @@ export default function layoutLateralFlow({
         degrees: 0,
     })
 
-    const places: Place[] = []
-    let alongPx = 0
+    const places = nodes.map((_, idx) => placeAt((idx + 0.5) * pitchPx))
 
-    const groups = groupRunsOf(nodes).map((run, idx): PlacedGroup => {
-        const startPx = alongPx
-        alongPx += spares[idx] / 2
-
-        for (let node = run.first; node <= run.last; node++) {
-            places.push(placeAt(alongPx + spans[node] / 2))
-            alongPx += spans[node]
-        }
-
-        alongPx += spares[idx] / 2
+    const groups = runs.map((run, idx): PlacedGroup => {
+        const startPx = run.first * pitchPx
+        const endPx = (run.last + 1) * pitchPx
 
         return {
             ...run,
-            name: placeAt((startPx + alongPx) / 2),
+            name: placeAt((startPx + endPx) / 2),
             ...(idx > 0 ? { dividerBefore: placeAt(startPx) } : {}),
         }
     })
@@ -112,21 +107,16 @@ function groupRunsOf(nodes: { group?: string }[]) {
     }, [])
 }
 
-function spareForNameOf(
+function pitchForGroupNameOf(
     { group, first, last }: GroupRun,
-    nodes: LayoutNode[],
-    spans: number[]
+    nodes: LayoutNode[]
 ) {
     const namePx =
         group === undefined
             ? 0
             : nodes[first].groupNameHeightPx + groupNameClearancePx
 
-    return Math.max(0, namePx - sumOf(spans.slice(first, last + 1)))
-}
-
-function sumOf(values: number[]) {
-    return values.reduce((sum, value) => sum + value, 0)
+    return namePx / (last - first + 1)
 }
 
 interface GroupRun {
@@ -137,7 +127,8 @@ interface GroupRun {
 
 export const dividerHeightPx = 9.6
 
-const nodePitchPx = 36
+const nodeSpacePx = 4.8
+const nameClearancePx = 2
 const minHalfGapPx = 80
 const maxHalfGapPx = 340
 const edgePaddingPx = 12

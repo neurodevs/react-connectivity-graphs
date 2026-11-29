@@ -88,10 +88,11 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     const [widthPx, setWidthPx] = useState(defaultWidthPx)
     const [sizesPx, setSizesPx] = useState<string>('[]')
 
-    const labelMaxWidthPx =
-        widthPx >= roomyWidthPx ? wideLabelPx : narrowLabelPx
+    const isRoomy = widthPx >= roomyWidthPx
+    const labelMaxWidthPx = isRoomy ? wideLabelPx : narrowLabelPx
+    const groupNameMaxWidthPx = isRoomy ? wideLabelPx : undefined
     const labels = nodes.flatMap((node) =>
-        labelsToMeasureOf(node, labelMaxWidthPx)
+        labelsToMeasureOf(node, labelMaxWidthPx, groupNameMaxWidthPx)
     )
     const labelContent = JSON.stringify(labels)
 
@@ -134,14 +135,21 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             nodes: nodes.map(({ group }) => {
                 const name = next++
                 const fullName = next++
+                const groupName = group === undefined ? undefined : next++
 
                 return {
                     group,
                     nameHeightPx: heightOf(name),
                     fullNameHeightPx: heightOf(fullName),
-                    nameWidthPx: Math.max(widthOf(name), widthOf(fullName)),
+                    nameWidthPx: Math.max(
+                        widthOf(name),
+                        widthOf(fullName),
+                        groupName === undefined || !isRoomy
+                            ? 0
+                            : widthOf(groupName)
+                    ),
                     groupNameHeightPx:
-                        group === undefined ? 0 : heightOf(next++),
+                        groupName === undefined ? 0 : heightOf(groupName),
                 }
             }),
             availableWidthPx: widthPx,
@@ -408,11 +416,15 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                           {
                               id: `group-label-${first}-${side}`,
                               label: group,
-                              abbreviation: linesOf(group).join('\n'),
+                              abbreviation: groupNameLinesOf(
+                                  group,
+                                  groupNameMaxWidthPx
+                              ).join('\n'),
                           },
                           {
                               ...placeOn(side, name),
                               isDecoration: true,
+                              labelMaxWidthPx: groupNameMaxWidthPx,
                               handlePosition: opposite(side),
                               sidedStyles: textStylesOn(side, false),
                               overrideStyles: {
@@ -619,6 +631,7 @@ const labelLineHeight = 1.2
 const labelFontSize = '0.9rem'
 const highlightedFontSize = '0.8rem'
 const maxCharactersPerLine = 16
+const maxCharactersPerWideLine = 26
 
 const roomyWidthPx = 800
 const wideLabelPx = 200
@@ -636,7 +649,8 @@ const measuredLabelStyle: CSSProperties = {
 
 function labelsToMeasureOf(
     { abbreviation, label, group }: SimpleNode,
-    labelMaxWidthPx: number
+    labelMaxWidthPx: number,
+    groupNameMaxWidthPx?: number
 ) {
     const nameStyle = {
         width: 'max-content',
@@ -653,9 +667,14 @@ function labelsToMeasureOf(
 
     if (group !== undefined) {
         measured.push({
-            text: linesOf(group).join('\n'),
+            text: groupNameLinesOf(group, groupNameMaxWidthPx).join('\n'),
             style: {
-                width: `${nodeWidthPx}px`,
+                ...(groupNameMaxWidthPx === undefined
+                    ? { width: `${nodeWidthPx}px` }
+                    : {
+                          width: 'max-content',
+                          maxWidth: `${groupNameMaxWidthPx + 2 * labelInsetPx}px`,
+                      }),
                 fontSize: labelFontSize,
                 fontWeight: 400,
                 whiteSpace: 'pre-line',
@@ -668,7 +687,7 @@ function labelsToMeasureOf(
 
 export function estimateWidthPx(...texts: string[]) {
     const longest = Math.max(
-        ...texts.flatMap(linesOf).map(({ length }) => length),
+        ...texts.flatMap((text) => linesOf(text)).map(({ length }) => length),
         0
     )
 
@@ -679,8 +698,17 @@ export function estimateHeightPx(text: string) {
     return linesOf(text).length * 0.9 * 16 * labelLineHeight
 }
 
-function linesOf(name: string) {
-    const longWords = new RegExp(`.{1,${maxCharactersPerLine}}`, 'g')
+function groupNameLinesOf(group: string, maxWidthPx?: number) {
+    return linesOf(
+        group,
+        maxWidthPx === undefined
+            ? maxCharactersPerLine
+            : maxCharactersPerWideLine
+    )
+}
+
+function linesOf(name: string, maxCharacters = maxCharactersPerLine) {
+    const longWords = new RegExp(`.{1,${maxCharacters}}`, 'g')
     const words = name
         .split(/\s+/)
         .flatMap((word) => word.match(longWords) ?? [])
@@ -688,7 +716,7 @@ function linesOf(name: string) {
     return words.reduce<string[]>((lines, word) => {
         const extended = `${lines.at(-1)} ${word}`
 
-        return lines.length > 0 && extended.length <= maxCharactersPerLine
+        return lines.length > 0 && extended.length <= maxCharacters
             ? [...lines.slice(0, -1), extended]
             : [...lines, word]
     }, [])

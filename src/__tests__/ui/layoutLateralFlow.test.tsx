@@ -207,6 +207,30 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async spacesNodesUniformly() {
+        const uneven = this.cases.filter(({ layout }) => {
+            const steps = this.stepsOf(layout)
+            return steps.some((step) => Math.abs(step - steps[0]) > 0.01)
+        })
+
+        this.assertNone(uneven, 'Did not space nodes uniformly!')
+    }
+
+    @test()
+    protected static async leavesASmallSpaceBetweenNodes() {
+        const short = { ...this.node('A', 34.6), fullNameHeightPx: 31 }
+        const steps = this.stepsOf(
+            this.layout([short, { ...short, group: 'B' }, short], 960)
+        )
+
+        assert.isEqualDeep(
+            steps.map((step) => Number((step - nodeHeightPx).toFixed(2))),
+            [4.8, 4.8],
+            'Did not leave a small space between nodes!'
+        )
+    }
+
+    @test()
     protected static async stacksNodesFromTheBottomUp() {
         const { nodes } = this.layout(this.plain(5), 960)
 
@@ -240,14 +264,18 @@ export default class LayoutLateralFlowTest extends AbstractPackageTest {
     }
 
     @test()
-    protected static async drawsNodesAroundTheMiddleOfAWidenedGroup() {
+    protected static async drawsALoneNodeAtTheMiddleOfItsGroup() {
         const [tall, short] = [this.node('A', 120), this.node('B', 17)]
         const { nodes, groups } = this.layout([tall, short, short], 960)
 
         assert.isTrue(
             Math.abs(nodes[0].y - groups[0].name.y) < 0.01,
-            'Did not draw a lone node at the middle of its widened group!'
+            'Did not draw a lone node at the middle of its group!'
         )
+    }
+
+    private static stepsOf({ nodes }: LateralFlowLayout) {
+        return nodes.slice(1).map(({ y }, idx) => nodes[idx].y - y)
     }
 
     private static get cases() {
