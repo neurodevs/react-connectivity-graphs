@@ -49,6 +49,25 @@ export default class ReciprocalEdgeTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async staysNearDistantStructuresOnTheSameSide() {
+        const path = reciprocalPathOf({
+            ...this.aToB,
+            sourcePosition: Position.Right,
+            targetPosition: Position.Right,
+            targetX: this.aToB.sourceX,
+            targetY: this.aToB.sourceY + 5000,
+        })
+        const [, firstControl, secondControl] = path
+            .split(' ')
+            .map((point) => Number(/(-?[\d.]+),/.exec(point)?.[1]))
+
+        assert.isTrue(
+            Math.max(firstControl, secondControl) - this.aToB.sourceX <= 200,
+            `Strayed far from structures on the same side! Path: ${path}`
+        )
+    }
+
+    @test()
     protected static async narrowsTheHoverStripSoBothDirectionsCanBeHovered() {
         const { container } = render(
             <svg>

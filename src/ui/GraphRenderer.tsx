@@ -8,6 +8,7 @@ import {
     ReactFlow,
     ReactFlowInstance,
     ReactFlowProps,
+    Viewport,
 } from '@xyflow/react'
 import React, {
     useState,
@@ -32,6 +33,7 @@ export interface GraphRendererProps {
     onEdgeMouseLeave?: (event: MouseEvent, edge: Edge) => void
     minZoom?: number
     viewPadding?: number
+    viewport?: Viewport
     showControls?: boolean
 }
 
@@ -57,6 +59,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     onEdgeMouseLeave,
     minZoom = 1,
     viewPadding = 0.2,
+    viewport,
     showControls = false,
 }) => {
     const [nodes, setNodes] = useState<EnrichedNode[]>(initialNodes)
@@ -93,7 +96,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
         <div
             className="graph-renderer"
             data-testid="graph-renderer"
-            style={isLoaded ? {} : { visibility: 'hidden' }}
+            style={isLoaded || viewport ? {} : { visibility: 'hidden' }}
         >
             <ReactFlowComponent
                 nodes={nodes as unknown as Node[]}
@@ -112,6 +115,13 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
                 panOnScroll={false}
                 zoomOnPinch={false}
                 zoomOnScroll={false}
+                {...(viewport
+                    ? {
+                          viewport,
+                          preventScrolling: false,
+                          zoomOnDoubleClick: false,
+                      }
+                    : {})}
             />
             {showControls && <Controls />}
         </div>
@@ -128,7 +138,7 @@ const GraphRenderer: React.FC<GraphRendererProps> = ({
     }
 
     function fitViewWithPadding() {
-        if (rfInstance) {
+        if (rfInstance && !viewport) {
             setTimeout(() => {
                 void rfInstance.fitView({ padding: viewPadding, minZoom })
                 setIsLoaded(true)

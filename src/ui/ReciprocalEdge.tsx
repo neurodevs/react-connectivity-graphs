@@ -53,7 +53,8 @@ export function reciprocalPathOf(options: ReciprocalPathOptions) {
     const bowX = (-deltaY / length) * bow
     const bowY = (deltaX / length) * bow
 
-    const reach = length * 0.4
+    const maxReachPx = 170
+    const reach = Math.min(maxReachPx, length * 0.4)
     const [sourceDirectionX, sourceDirectionY] = directionOf(sourcePosition)
     const [targetDirectionX, targetDirectionY] = directionOf(targetPosition)
 

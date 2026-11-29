@@ -1,16 +1,27 @@
 import { EdgeMarker, MarkerType, ReactFlowProvider } from '@xyflow/react'
 
-import React, { useMemo, useState } from 'react'
+import React, {
+    CSSProperties,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 import { LateralizedEdge, SimpleEdge, SimpleNode } from '../types.js'
 import GraphRenderer, {
     CustomNodeTypes,
     GraphRendererProps,
 } from './GraphRenderer.js'
+import layoutLateralFlow, {
+    dividerHeightPx,
+    nodeHeightPx,
+    nodeWidthPx,
+    Place,
+} from './layoutLateralFlow.js'
 
 export interface LateralFlowGraphProps {
     nodes: SimpleNode[]
     edges: LateralizedEdge[]
-    viewPadding?: number
     showsGroups?: boolean
     onEdgeMouseEnter?: GraphRendererProps['onEdgeMouseEnter']
     onEdgeMouseLeave?: GraphRendererProps['onEdgeMouseLeave']
@@ -19,7 +30,6 @@ export interface LateralFlowGraphProps {
 const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     nodes,
     edges,
-    viewPadding,
     showsGroups = false,
     onEdgeMouseEnter,
     onEdgeMouseLeave,
@@ -27,14 +37,8 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     const [isDividerHovered, setIsDividerHovered] = useState(false)
     const isRevealingGroups = showsGroups || isDividerHovered
 
-    const defaultNodeWidth = '8rem'
-    const defaultNodeHeightPx = 2.2 * 16
-    const dividerHeightPx = 0.6 * 16
     const revealedNodeOpacity = 0.2
     const revealedEdgeOpacity = 0.1
-    const defaultNodeWidthRem = 8 * 16
-    const gapDegrees = 40
-
     const topMidlineNode: SimpleNode = {
         id: 'top-midline',
         label: 'Top Midline Node',
@@ -54,9 +58,13 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     }
 
     const defaultNodeStyle = {
-        width: defaultNodeWidth,
+        display: 'flex',
+        alignItems: 'center',
+        lineHeight: labelLineHeight,
+        overflowWrap: 'anywhere',
+        width: `${nodeWidthPx}px`,
         boxSizing: 'border-box',
-        height: '2.2rem',
+        height: `${nodeHeightPx}px`,
         fontFamily: 'sans-serif',
         fontSize: '0.9rem',
         fontWeight: 100,
@@ -66,36 +74,132 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         backgroundColor: 'transparent',
     }
 
-    const runs = groupRuns()
-    const numSteps = stepsWithRoomForGroupNames()
+    const scrollerRef = useRef<HTMLDivElement>(null)
+    const measurerRef = useRef<HTMLDivElement>(null)
+    const [widthPx, setWidthPx] = useState(defaultWidthPx)
+    const [heightsPx, setHeightsPx] = useState<string>('[]')
+
+    const labels = nodes.flatMap(labelsToMeasureOf)
+    const labelContent = JSON.stringify(labels.map(({ text }) => text))
+
+    useLayoutEffect(() => {
+        const measure = () => {
+            setWidthPx(measureWidthPx(scrollerRef.current!) || defaultWidthPx)
+            setHeightsPx(
+                JSON.stringify(
+                    [...measurerRef.current!.children].map((label) =>
+                        measureHeightPx(label as HTMLElement)
+                    )
+                )
+            )
+        }
+
+        measure()
+
+        const observer = new ResizeObserver(measure)
+        observer.observe(scrollerRef.current!)
+        ;[...measurerRef.current!.children].forEach((label) =>
+            observer.observe(label)
+        )
+
+        return () => observer.disconnect()
+    }, [labelContent])
+
+    const layout = useMemo(() => {
+        const measured = JSON.parse(heightsPx) as number[]
+        const isMeasured = measured.length === labels.length
+        const heightOf = (idx: number) =>
+            (isMeasured && measured[idx]) || estimateHeightPx(labels[idx].text)
+        let next = 0
+
+        return layoutLateralFlow({
+            nodes: nodes.map(({ group }) => ({
+                group,
+                nameHeightPx: heightOf(next++),
+                fullNameHeightPx: heightOf(next++),
+                groupNameHeightPx: group === undefined ? 0 : heightOf(next++),
+            })),
+            availableWidthPx: widthPx,
+        })
+    }, [labelContent, JSON.stringify(nodes), heightsPx, widthPx])
 
     const graphContent = JSON.stringify({ nodes, edges })
 
     const { enrichedNodes, enrichedEdges } = useMemo(() => {
         throwIfEdgesAndZeroNodes()
         return enrichGraph()
-    }, [graphContent, isRevealingGroups])
+    }, [graphContent, isRevealingGroups, layout])
+
+    const canvasWidthPx = Math.max(widthPx, layout.widthPx)
+    const viewportX = canvasWidthPx / 2
+    const viewportY = layout.heightPx / 2
+
+    const viewport = useMemo(
+        () => ({ x: viewportX, y: viewportY, zoom: 1 }),
+        [viewportX, viewportY]
+    )
 
     return (
-        <ProviderComponent>
-            <RendererComponentGraph
-                nodes={enrichedNodes}
-                edges={enrichedEdges}
-                viewPadding={viewPadding}
-                onNodeMouseEnter={(_, node) => {
-                    if (isDivider(node.id)) {
-                        setIsDividerHovered(true)
-                    }
+        <div
+            ref={scrollerRef}
+            className="lateral-flow-graph"
+            style={{
+                position: 'relative',
+                width: '100%',
+                overflowX: 'auto',
+                overflowY: 'hidden',
+            }}
+        >
+            <div
+                style={{
+                    height: `${layout.heightPx}px`,
+                    minWidth: `${layout.widthPx}px`,
                 }}
-                onNodeMouseLeave={(_, node) => {
-                    if (isDivider(node.id)) {
-                        setIsDividerHovered(false)
-                    }
+            >
+                <ProviderComponent>
+                    <RendererComponentGraph
+                        nodes={enrichedNodes}
+                        edges={enrichedEdges}
+                        viewport={viewport}
+                        onNodeMouseEnter={(_, node) => {
+                            if (isDivider(node.id)) {
+                                setIsDividerHovered(true)
+                            }
+                        }}
+                        onNodeMouseLeave={(_, node) => {
+                            if (isDivider(node.id)) {
+                                setIsDividerHovered(false)
+                            }
+                        }}
+                        onEdgeMouseEnter={onEdgeMouseEnter}
+                        onEdgeMouseLeave={onEdgeMouseLeave}
+                    />
+                </ProviderComponent>
+            </div>
+            <div
+                ref={measurerRef}
+                data-measures-labels
+                aria-hidden="true"
+                style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    height: '0px',
+                    overflow: 'hidden',
+                    visibility: 'hidden',
                 }}
-                onEdgeMouseEnter={onEdgeMouseEnter}
-                onEdgeMouseLeave={onEdgeMouseLeave}
-            />
-        </ProviderComponent>
+            >
+                {labels.map(({ text, style }, idx) => (
+                    <div
+                        key={idx}
+                        className="rotatable-node"
+                        style={{ ...measuredLabelStyle, ...style }}
+                    >
+                        {text}
+                    </div>
+                ))}
+            </div>
+        </div>
     )
 
     function throwIfEdgesAndZeroNodes() {
@@ -136,7 +240,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             }
 
             return enrichNode(lateralizedNode, {
-                ...placeOnArc(side, stepOfNode(idx)),
+                ...placeOn(side, layout.nodes[idx]),
                 handlePosition: opposite(side),
                 sidedStyles: textStylesOn(side),
                 overrideStyles: isRevealingGroups
@@ -146,24 +250,13 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         }) as EnrichedNode[]
     }
 
-    function placeOnArc(side: Side, step: number) {
-        const onLeftSide = side == 'left'
-        const sign = onLeftSide ? 1 : -1
-
-        const degreesAtBottom = 90
-        const degreesPerSide = 180 - gapDegrees
-        const startDegrees = degreesAtBottom + (gapDegrees / 2) * sign
-        const degreesPerNode = degreesPerSide / (numSteps + 1)
-
-        const radius = computeRadius(numSteps)
-
-        const degrees = startDegrees + degreesPerNode * step * sign
-        const radians = (Math.PI * degrees) / 180
+    function placeOn(side: Side, { x, y, degrees }: Place) {
+        const sign = side == 'left' ? -1 : 1
 
         return {
-            positionX: radius * Math.cos(radians) + 4,
-            positionY: radius * Math.sin(radians) + 4,
-            rotationDegrees: onLeftSide ? degrees + 180 : degrees,
+            positionX: x * sign,
+            positionY: y,
+            rotationDegrees: degrees * sign,
         }
     }
 
@@ -182,20 +275,6 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         }
     }
 
-    function groupRuns() {
-        return nodes.reduce<GroupRun[]>((runs, { group }, idx) => {
-            const current = runs.at(-1)
-
-            if (current && current.group === group) {
-                current.last = idx
-            } else {
-                runs.push({ group, first: idx, last: idx })
-            }
-
-            return runs
-        }, [])
-    }
-
     function hasGroups() {
         return nodes.some(({ group }) => group !== undefined)
     }
@@ -205,7 +284,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             return []
         }
 
-        return runs.slice(1).map(({ first }, idx) =>
+        return layout.groups.slice(1).map(({ first, dividerBefore }) =>
             enrichNode(
                 {
                     id: `group-divider-${first}-${side}`,
@@ -213,8 +292,8 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                     abbreviation: '',
                 },
                 {
-                    ...placeOnArc(side, startStepOf(idx + 1)),
-                    offsetY: (defaultNodeHeightPx - dividerHeightPx) / 2,
+                    ...placeOn(side, dividerBefore!),
+                    heightPx: dividerHeightPx,
                     isDecoration: true,
                     handlePosition: opposite(side),
                     sidedStyles: {
@@ -244,90 +323,30 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             return []
         }
 
-        return runs.flatMap((run, idx) =>
-            run.group === undefined
+        return layout.groups.flatMap(({ group, first, name }) =>
+            group === undefined
                 ? []
                 : [
                       enrichNode(
                           {
-                              id: `group-label-${run.first}-${side}`,
-                              label: run.group,
-                              abbreviation: linesOf(run.group).join('\n'),
+                              id: `group-label-${first}-${side}`,
+                              label: group,
+                              abbreviation: linesOf(group).join('\n'),
                           },
                           {
-                              ...placeOnArc(
-                                  side,
-                                  startStepOf(idx) + stepsFor(run, numSteps) / 2
-                              ),
+                              ...placeOn(side, name),
                               isDecoration: true,
                               handlePosition: opposite(side),
                               sidedStyles: textStylesOn(side, false),
                               overrideStyles: {
                                   color: groupLabelColor,
                                   fontWeight: 400,
-                                  whiteSpace: 'pre',
-                                  lineHeight: groupLineHeight,
-                                  display: 'flex',
-                                  alignItems: 'center',
+                                  whiteSpace: 'pre-line',
                               },
                           }
                       ),
                   ]
         )
-    }
-
-    function stepsWithRoomForGroupNames() {
-        let steps = nodes.length
-
-        for (;;) {
-            const needed = runs.reduce(
-                (sum, run) => sum + stepsFor(run, steps),
-                0
-            )
-
-            if (needed - steps < 0.001) {
-                return steps
-            }
-
-            steps = needed
-        }
-    }
-
-    function stepsFor({ group, first, last }: GroupRun, totalSteps: number) {
-        const namePx = group ? linesOf(group).length * groupLineHeightPx : 0
-
-        return Math.max(last - first + 1, namePx / pxPerStepAtNames(totalSteps))
-    }
-
-    function pxPerStepAtNames(totalSteps: number) {
-        const degreesPerStep = (180 - gapDegrees) / (totalSteps + 1)
-        const ringPx = 2 * computeRadius(totalSteps) - defaultNodeWidthRem / 2
-
-        return (ringPx * Math.PI * degreesPerStep) / 180
-    }
-
-    function startStepOf(runIdx: number) {
-        return runs
-            .slice(0, runIdx)
-            .reduce((sum, run) => sum + stepsFor(run, numSteps), 0.5)
-    }
-
-    function stepOfNode(idx: number) {
-        const runIdx = runs.findIndex(({ last }) => idx <= last)
-        const { first, last } = runs[runIdx]
-        const spareSteps = stepsFor(runs[runIdx], numSteps) - (last - first + 1)
-
-        return startStepOf(runIdx) + spareSteps / 2 + (idx - first) + 0.5
-    }
-
-    function computeRadius(numNodes: number) {
-        const degreesPerSide = 180 - gapDegrees
-        const degreesPerNode = degreesPerSide / (numNodes + 1)
-        const radiansPerNode = (Math.PI * degreesPerNode) / 180
-
-        const pixelsBetweenNodes = 120 / (1 + Math.log2(numNodes + 1))
-
-        return pixelsBetweenNodes / radiansPerNode
     }
 
     function mapSimpleEdges(side: 'left' | 'right') {
@@ -374,7 +393,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
 
     function getMidlineNodes() {
         const sidedStyles = {
-            width: '2rem',
+            width: `${midlineWidthPx}px`,
             fontSize: '0.7rem',
             color: '#baedaf',
             borderWidth: '0',
@@ -386,25 +405,21 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         }
 
         const baseParams = {
-            positionX: 28,
+            positionX: 0,
+            widthPx: midlineWidthPx,
             rotationDegrees: 0,
             sidedStyles,
         }
 
-        const radius = computeRadius(numSteps)
-
-        const midlineTopY = -radius + defaultNodeWidthRem / 4
-        const midlineBottomY = radius - defaultNodeWidthRem / 4
-
         const topParams = {
             ...baseParams,
-            positionY: midlineTopY + 4,
+            positionY: -layout.midlineY,
             handlePosition: 'top',
         }
 
         const bottomParams = {
             ...baseParams,
-            positionY: midlineBottomY + 4,
+            positionY: layout.midlineY,
             handlePosition: 'bottom',
         }
 
@@ -434,18 +449,22 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             sidedStyles,
             overrideStyles = {},
             nodeType = 'rotatableNode',
-            offsetY = 0,
+            widthPx: boxWidthPx = nodeWidthPx,
+            heightPx = nodeHeightPx,
             isDecoration = false,
         } = params
 
         const individualStyles: IndividualNodeStyle = {
-            transform: `translateX(${positionX.toFixed(1)}px) translateY(${(positionY + offsetY).toFixed(1)}px) rotate(${rotationDegrees}deg)`,
+            transform: `rotate(${rotationDegrees.toFixed(2)}deg)`,
         }
 
         return {
             ...node,
             type: nodeType,
-            position: { x: positionX, y: positionY },
+            position: {
+                x: positionX - boxWidthPx / 2,
+                y: positionY - heightPx / 2,
+            },
             style: {},
             data: {
                 id: node.id,
@@ -457,6 +476,9 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                     ...defaultNodeStyle,
                     ...sidedStyles,
                     ...individualStyles,
+                    ...(heightPx === nodeHeightPx
+                        ? {}
+                        : { height: `${heightPx}px` }),
                     ...overrideStyles,
                 },
             },
@@ -500,14 +522,45 @@ function lineThrough(color: string) {
 }
 const groupLabelColor = '#baedaf'
 
-const groupLineHeight = 1.2
-const groupLineHeightPx = 0.9 * 16 * groupLineHeight
+const defaultWidthPx = 960
+const midlineWidthPx = 32
+const labelLineHeight = 1.2
+const labelFontSize = '0.9rem'
+const highlightedFontSize = '0.8rem'
 const maxCharactersPerLine = 16
 
-interface GroupRun {
-    group?: string
-    first: number
-    last: number
+const measuredLabelStyle: CSSProperties = {
+    display: 'block',
+    boxSizing: 'border-box',
+    width: `${nodeWidthPx}px`,
+    padding: '0 9px',
+    lineHeight: labelLineHeight,
+    overflowWrap: 'anywhere',
+    fontFamily: 'sans-serif',
+}
+
+function labelsToMeasureOf({ abbreviation, label, group }: SimpleNode) {
+    const measured: { text: string; style: CSSProperties }[] = [
+        { text: abbreviation, style: { fontSize: labelFontSize } },
+        { text: label, style: { fontSize: highlightedFontSize } },
+    ]
+
+    if (group !== undefined) {
+        measured.push({
+            text: linesOf(group).join('\n'),
+            style: {
+                fontSize: labelFontSize,
+                fontWeight: 400,
+                whiteSpace: 'pre-line',
+            },
+        })
+    }
+
+    return measured
+}
+
+export function estimateHeightPx(text: string) {
+    return linesOf(text).length * 0.9 * 16 * labelLineHeight
 }
 
 function linesOf(name: string) {
@@ -630,7 +683,8 @@ export interface EnrichNodeParams {
     rotationDegrees: number
     sidedStyles: SidedNodeStyle
     handlePosition: string
-    offsetY?: number
+    widthPx?: number
+    heightPx?: number
     isDecoration?: boolean
     nodeType?: keyof CustomNodeTypes & string
     overrideStyles?: Partial<NodeStyle> & { [key: string]: unknown }
@@ -658,4 +712,16 @@ export function setRendererComponentGraph(
     component: React.FC<GraphRendererProps>
 ) {
     RendererComponentGraph = component
+}
+
+export let measureWidthPx = (element: HTMLElement) => element.clientWidth
+
+export function setMeasureWidthPx(measure: typeof measureWidthPx) {
+    measureWidthPx = measure
+}
+
+export let measureHeightPx = (element: HTMLElement) => element.offsetHeight
+
+export function setMeasureHeightPx(measure: typeof measureHeightPx) {
+    measureHeightPx = measure
 }

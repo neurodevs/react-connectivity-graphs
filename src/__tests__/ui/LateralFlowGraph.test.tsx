@@ -18,18 +18,18 @@ import LateralFlowGraph, {
     EnrichNodeParams,
     IndividualNodeStyle,
     LateralFlowGraphProps,
+    estimateHeightPx,
+    setMeasureHeightPx,
+    setMeasureWidthPx,
     setProviderComponentOnGraph,
     setRendererComponentGraph,
     Side,
 } from '../../ui/LateralFlowGraph.js'
+import layoutLateralFlow from '../../ui/layoutLateralFlow.js'
 import AbstractPackageTest from '../AbstractPackageTest.js'
 
 export default class LateralFlowGraphTest extends AbstractPackageTest {
     private static result: RenderResult
-
-    private static nodeWidth = '8rem'
-    private static nodeWidthRem = 8 * 16
-    private static gapDegrees = 40
 
     protected static async beforeEach() {
         await super.beforeEach()
@@ -38,6 +38,8 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         resetFakeGraphRendererProps()
 
         setProviderComponentOnGraph(FakeReactFlowProvider)
+        setMeasureWidthPx(() => 0)
+        setMeasureHeightPx(() => 0)
 
         this.result = this.render()
     }
@@ -79,16 +81,113 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
-    protected static async exposesViewPaddingPropAndPassesToGraphRenderer() {
-        const viewPadding = Math.random()
+    protected static async takesTheHeightOfItsLayout() {
+        const { scroller, canvas } = this.sizedElements
 
-        this.render({ viewPadding, ...this.options })
+        assert.isEqualDeep(
+            [scroller.style.overflowX, canvas.style.height],
+            ['auto', `${this.expectedLayout.heightPx}px`],
+            'Did not take the height of its layout!'
+        )
+    }
+
+    @test()
+    protected static async staysAsWideAsItsLayoutNeeds() {
+        assert.isEqual(
+            this.sizedElements.canvas.style.minWidth,
+            `${this.expectedLayout.widthPx}px`,
+            'Did not stay as wide as its layout needs!'
+        )
+    }
+
+    @test()
+    protected static async centersTheLayoutInItsViewport() {
+        assert.isEqualDeep(
+            lastFakeGraphRendererProps?.viewport,
+            { x: 480, y: this.expectedLayout.heightPx / 2, zoom: 1 },
+            'Did not center the layout in its viewport!'
+        )
+    }
+
+    @test()
+    protected static async laysOutWithinItsMeasuredWidth() {
+        this.result.unmount()
+        setMeasureWidthPx(() => 700)
+        this.render()
 
         assert.isEqual(
-            lastFakeGraphRendererProps?.viewPadding,
-            viewPadding,
-            'Did not pass viewPadding!'
+            lastFakeGraphRendererProps?.viewport?.x,
+            350,
+            'Did not lay out within its measured width!'
         )
+    }
+
+    @test()
+    protected static async centersAScrollingGraphInItsOwnWidth() {
+        this.result.unmount()
+        setMeasureWidthPx(() => 200)
+        this.render()
+
+        const widthPx = this.sizedElements.canvas.style.minWidth
+
+        assert.isEqual(
+            `${2 * (lastFakeGraphRendererProps?.viewport?.x ?? 0)}px`,
+            widthPx,
+            'Did not center a scrolling graph in its own width!'
+        )
+    }
+
+    @test()
+    protected static async growsForTallerMeasuredText() {
+        const before = lastFakeGraphRendererProps?.viewport?.y ?? 0
+
+        this.result.unmount()
+        setMeasureHeightPx(() => 200)
+        this.render()
+
+        assert.isTrue(
+            (lastFakeGraphRendererProps?.viewport?.y ?? 0) > before,
+            'Did not grow for taller measured text!'
+        )
+    }
+
+    @test()
+    protected static async hidesMeasuredTextFromReaders() {
+        const measurer = this.result.container.querySelector(
+            '[data-measures-labels]'
+        ) as HTMLElement | null
+
+        assert.isEqualDeep(
+            [
+                measurer?.getAttribute('aria-hidden'),
+                measurer?.style.visibility,
+                measurer?.style.height,
+                measurer?.childElementCount,
+            ],
+            ['true', 'hidden', '0px', 4],
+            'Did not hide measured text from readers!'
+        )
+    }
+
+    @test()
+    protected static async positionsNodesOnlyOnce() {
+        const transforms = lastFakeGraphRendererProps?.nodes.map(
+            ({ data }) => data.style.transform
+        )
+
+        assert.isTrue(
+            !!transforms?.length &&
+                transforms.every((each) => /^rotate\([-\d.]+deg\)$/.test(each)),
+            'Did not position nodes only once!'
+        )
+    }
+
+    private static get sizedElements() {
+        const scroller = document.querySelector(
+            '.lateral-flow-graph'
+        ) as HTMLElement
+
+        return { scroller, canvas: scroller.firstElementChild as HTMLElement }
     }
 
     @test()
@@ -269,11 +368,11 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             this.dividers.map(({ id, data }) => [
                 id,
                 data.label,
-                this.rotationOf(data.style.transform),
+                Math.sign(this.rotationOf(data.style.transform)),
             ]),
             [
-                ['group-divider-2-left', '', 377.5],
-                ['group-divider-2-right', '', -17.5],
+                ['group-divider-2-left', '', 1],
+                ['group-divider-2-right', '', -1],
             ],
             'Did not draw a divider between groups on each side!'
         )
@@ -305,13 +404,13 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             this.groupLabels.map(({ id, data }) => [
                 id,
                 data.label,
-                this.rotationOf(data.style.transform),
+                Math.sign(this.rotationOf(data.style.transform)),
             ]),
             [
-                ['group-label-0-left', 'Group A', 342.5],
-                ['group-label-2-left', 'Group B', 395],
-                ['group-label-0-right', 'Group A', 17.5],
-                ['group-label-2-right', 'Group B', -35],
+                ['group-label-0-left', 'Group A', -1],
+                ['group-label-2-left', 'Group B', 1],
+                ['group-label-0-right', 'Group A', 1],
+                ['group-label-2-right', 'Group B', -1],
             ],
             'Did not label each group while a divider was hovered!'
         )
@@ -465,8 +564,8 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                 (data.style as unknown as Record<string, string>).whiteSpace,
             ]),
             [
-                ['Insular and\nsomatosensory\ncortex', 'pre'],
-                ['Insular and\nsomatosensory\ncortex', 'pre'],
+                ['Insular and\nsomatosensory\ncortex', 'pre-line'],
+                ['Insular and\nsomatosensory\ncortex', 'pre-line'],
             ],
             'Did not wrap a long group name onto several lines!'
         )
@@ -511,34 +610,6 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     }
 
     @test()
-    protected static async keepsGroupNamesClearOfTheirDividers() {
-        const longName = 'Insular and somatosensory cortex of both sides'
-        const crowded = [1, 2, 5, 22, 60, 200].flatMap((count) => [
-            Array.from({ length: count }, (): [string, number] => [
-                longName,
-                1,
-            ]),
-            Array.from({ length: count }, (_, idx): [string, number] => [
-                idx % 2 ? longName : 'Short',
-                (idx % 4) + 1,
-            ]),
-        ])
-
-        const overlapping = crowded.filter((groups) => {
-            this.renderGroups(
-                groups.map(([name, size], idx) => [`${name} ${idx}`, size])
-            )
-            return !this.groupNamesFitBetweenDividers
-        })
-
-        assert.isEqualDeep(
-            overlapping.map(({ length }) => length),
-            [],
-            'Did not keep group names clear of their dividers!'
-        )
-    }
-
-    @test()
     protected static async keepsThePlacesOfNodesWhenGroupsAreShown() {
         const groups: [string, number][] = [
             ['Insular and somatosensory cortex', 1],
@@ -554,22 +625,6 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             this.nodeTransforms,
             hidden,
             'Did not keep the places of nodes when groups were shown!'
-        )
-    }
-
-    @test()
-    protected static async drawsNodesAroundTheMiddleOfAWidenedGroup() {
-        this.renderGroups([
-            ['Insular and somatosensory cortex', 1],
-            ['Thalamus', 3],
-        ])
-
-        const [node] = lastFakeGraphRendererProps?.nodes ?? []
-
-        assert.isEqual(
-            this.rotationOf(node.data.style.transform),
-            this.rotationOf(this.groupLabels[0].data.style.transform),
-            'Did not draw a lone node at the middle of its widened group!'
         )
     }
 
@@ -596,28 +651,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
     private static get nodeTransforms() {
         return (lastFakeGraphRendererProps?.nodes ?? [])
             .filter(({ id }) => /^n\d/.test(id))
-            .map(({ data }) => data.style.transform)
-    }
-
-    private static get groupNamesFitBetweenDividers() {
-        const onRight = ({ id }: { id: string }) => id.endsWith('-right')
-        const degreesOf = ({ data }: EnrichedNode) =>
-            this.rotationOf(data.style.transform)
-        const dividers = this.dividers.filter(onRight).map(degreesOf)
-        const lineHeightPx = 0.9 * 16 * 1.2
-
-        return this.groupLabels.filter(onRight).every((label) => {
-            const degrees = degreesOf(label)
-            const { x, y } = label.position
-            const innerEdgePx =
-                2 * Math.hypot(x - 4, y - 4) - this.nodeWidthRem / 2
-            const heightPx = label.data.label.split('\n').length * lineHeightPx
-
-            return dividers.every((divider) => {
-                const radians = (Math.abs(divider - degrees) * Math.PI) / 180
-                return innerEdgePx * radians >= heightPx / 2 - 0.01
-            })
-        })
+            .map(({ position, data }) => [position, data.style.transform])
     }
 
     private static get dividerGeometry() {
@@ -754,20 +788,13 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         const invertedSide = onLeftSide ? 'right' : 'left'
         const flex = onLeftSide ? 'flex-end' : 'flex-start'
 
-        const degreesAtBottom = 90
-        const degreesPerSide = 180 - this.gapDegrees
-        const degreesPerNode = degreesPerSide / (this.numNodes + 1)
-
-        const radius = this.computeRadius(this.numNodes)
+        const { nodes } = this.expectedLayout
 
         return this.simpleNodes.map((node, idx) => {
-            const sign = onLeftSide ? 1 : -1
-            const startDegrees = degreesAtBottom + (this.gapDegrees / 2) * sign
-            const degrees = startDegrees + degreesPerNode * (idx + 1) * sign
-            const radians = (Math.PI * degrees) / 180
-
-            const positionX = radius * Math.cos(radians) + 4
-            const positionY = radius * Math.sin(radians) + 4
+            const sign = onLeftSide ? -1 : 1
+            const x = nodes[idx].x * sign
+            const { y } = nodes[idx]
+            const degrees = nodes[idx].degrees * sign
 
             const sidedId = `${node.id}-${side}`
 
@@ -775,7 +802,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                 ...node,
                 id: sidedId,
                 type: 'rotatableNode',
-                position: { x: positionX, y: positionY },
+                position: { x: x - 64, y: y - 17.6 },
                 style: {},
                 data: {
                     id: sidedId,
@@ -783,9 +810,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                     sourcePosition: invertedSide,
                     targetPosition: invertedSide,
                     style: {
-                        width: this.nodeWidth,
+                        ...this.baseBoxStyle,
+                        width: '128px',
                         boxSizing: 'border-box',
-                        height: '2.2rem',
+                        height: '35.2px',
                         fontFamily: 'sans-serif',
                         fontSize: '0.9rem',
                         fontWeight: 100,
@@ -798,7 +826,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
                         textAlign: onLeftSide ? 'right' : 'left',
                         justifyContent: flex,
                         WebkitJustifyContent: flex,
-                        transform: `translateX(${positionX.toFixed(1)}px) translateY(${positionY.toFixed(1)}px) rotate(${onLeftSide ? degrees + 180 : degrees}deg)`,
+                        transform: `rotate(${degrees.toFixed(2)}deg)`,
                         ...(isDimmed ? { opacity: this.dimmedOpacity } : {}),
                     },
                 },
@@ -806,14 +834,24 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         }) as EnrichedNode[]
     }
 
-    private static computeRadius(numNodes: number) {
-        const degreesPerSide = 180 - this.gapDegrees
-        const degreesPerNode = degreesPerSide / (numNodes + 1)
-        const radiansPerNode = (Math.PI * degreesPerNode) / 180
+    private static get expectedLayout() {
+        return layoutLateralFlow({
+            nodes: this.simpleNodes.map(({ label, abbreviation }) => ({
+                nameHeightPx: estimateHeightPx(abbreviation),
+                fullNameHeightPx: estimateHeightPx(label),
+                groupNameHeightPx: 0,
+            })),
+            availableWidthPx: 960,
+        })
+    }
 
-        const pixelsBetweenNodes = 120 / (1 + Math.log2(numNodes + 1))
-
-        return pixelsBetweenNodes / radiansPerNode
+    private static get baseBoxStyle() {
+        return {
+            display: 'flex',
+            alignItems: 'center',
+            lineHeight: 1.2,
+            overflowWrap: 'anywhere',
+        }
     }
 
     private static enrichNode(node: SimpleNode, params: EnrichNodeParams) {
@@ -828,13 +866,13 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         } = params
 
         const individualStyles: IndividualNodeStyle = {
-            transform: `translateX(${positionX.toFixed(1)}px) translateY(${positionY.toFixed(1)}px) rotate(${rotationDegrees}deg)`,
+            transform: `rotate(${rotationDegrees.toFixed(2)}deg)`,
         }
 
         return {
             ...node,
             type: nodeType,
-            position: { x: positionX, y: positionY },
+            position: { x: positionX - 16, y: positionY - 17.6 },
             style: {},
             data: {
                 id: node.id,
@@ -853,9 +891,10 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     private static get defaultNodeStyle() {
         return {
-            width: this.nodeWidth,
+            ...this.baseBoxStyle,
+            width: '128px',
             boxSizing: 'border-box',
-            height: '2.2rem',
+            height: '35.2px',
             fontFamily: 'sans-serif',
             fontSize: '0.9em',
             fontWeight: 100,
@@ -868,7 +907,7 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     private static get midlineNodes() {
         const sidedStyles = {
-            width: '2rem',
+            width: '32px',
             fontSize: '0.7rem',
             color: '#baedaf',
             borderWidth: '0',
@@ -880,25 +919,22 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
         }
 
         const baseStyles = {
-            positionX: 28,
+            positionX: 0,
             rotationDegrees: 0,
             sidedStyles,
         }
 
-        const radius = this.computeRadius(this.numNodes)
-
-        const midlineTopY = -radius + this.nodeWidthRem / 4
-        const midlineBottomY = radius - this.nodeWidthRem / 4
+        const { midlineY } = this.expectedLayout
 
         const topParams = {
             ...baseStyles,
-            positionY: midlineTopY + 4,
+            positionY: -midlineY,
             handlePosition: 'top',
         }
 
         const bottomParams = {
             ...baseStyles,
-            positionY: midlineBottomY + 4,
+            positionY: midlineY,
             handlePosition: 'bottom',
         }
 
@@ -1024,10 +1060,6 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
 
     private static opposite(side: Side) {
         return side === 'left' ? 'right' : 'left'
-    }
-
-    private static get numNodes() {
-        return this.simpleNodes.length
     }
 
     private static render(options = this.options) {

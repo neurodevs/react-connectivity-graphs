@@ -1,0 +1,333 @@
+import { test, assert } from '@neurodevs/node-tdd'
+
+import layoutLateralFlow, {
+    LateralFlowLayout,
+    LayoutNode,
+    nodeHeightPx,
+    nodeWidthPx,
+    Place,
+} from '../../ui/layoutLateralFlow.js'
+import AbstractPackageTest from '../AbstractPackageTest.js'
+
+export default class LayoutLateralFlowTest extends AbstractPackageTest {
+    @test()
+    protected static async keepsEveryLabelInsideTheGraph() {
+        const overflowing = this.cases.filter(({ nodes, layout }) =>
+            this.labelsOf(nodes, layout)
+                .flatMap(([place, heightPx]) => this.corners(place, heightPx))
+                .some(
+                    ({ x, y }) =>
+                        x > layout.widthPx / 2 ||
+                        Math.abs(y) > layout.heightPx / 2
+                )
+        )
+
+        this.assertNone(overflowing, 'Did not keep every label inside!')
+    }
+
+    @test()
+    protected static async keepsTheMidlineInsideTheGraph() {
+        const overflowing = this.cases.filter(
+            ({ layout }) =>
+                layout.midlineY + nodeHeightPx / 2 > layout.heightPx / 2 ||
+                layout.midlineY <= 0
+        )
+
+        this.assertNone(overflowing, 'Did not keep the midline inside!')
+    }
+
+    @test()
+    protected static async placesEveryNodeAndGroup() {
+        const missing = this.cases.filter(
+            ({ nodes, layout }) =>
+                layout.nodes.length !== nodes.length ||
+                (nodes.length > 0 && layout.groups.length === 0)
+        )
+
+        this.assertNone(missing, 'Did not place every node and group!')
+    }
+
+    @test()
+    protected static async keepsGroupNamesClearOfDividers() {
+        const overlapping = this.cases.filter(
+            ({ nodes, layout }) => !this.namesClearDividers(nodes, layout)
+        )
+
+        this.assertNone(overlapping, 'Did not keep names clear of dividers!')
+    }
+
+    @test()
+    protected static async keepsGroupNamesFromOverlapping() {
+        const overlapping = this.cases.filter(({ nodes, layout }) => {
+            const boxes = layout.groups.map(({ first, name }) =>
+                this.corners(name, nodes[first].groupNameHeightPx)
+            )
+
+            return boxes
+                .slice(1)
+                .some((box, idx) => this.overlap(box, boxes[idx]))
+        })
+
+        this.assertNone(overlapping, 'Did not keep names from overlapping!')
+    }
+
+    @test()
+    protected static async keepsGroupNamesOnTheirSideOfTheMidline() {
+        const crossing = this.cases.filter(({ nodes, layout }) =>
+            layout.groups.some(
+                ({ group, first, name }) =>
+                    group &&
+                    this.corners(name, nodes[first].groupNameHeightPx).some(
+                        ({ x }) => x < 0
+                    )
+            )
+        )
+
+        this.assertNone(crossing, 'Did not keep names on their side!')
+    }
+
+    @test()
+    protected static async givesNodesRoomForTheirNames() {
+        const crowded = this.cases.filter(({ nodes, layout }) =>
+            layout.nodes.slice(1).some((place, idx) => {
+                const a = this.ringPoint(layout.nodes[idx])
+                const b = this.ringPoint(place)
+                const needed =
+                    (Math.max(nodeHeightPx, nodes[idx].nameHeightPx) +
+                        Math.max(nodeHeightPx, nodes[idx + 1].nameHeightPx)) /
+                    2
+
+                return Math.hypot(a.x - b.x, a.y - b.y) < needed * 0.95
+            })
+        )
+
+        this.assertNone(crowded, 'Did not give nodes room for their names!')
+    }
+
+    @test()
+    protected static async fitsTheAvailableWidthWhenItCan() {
+        const tooWide = this.cases.filter(
+            ({ availableWidthPx, layout }) =>
+                availableWidthPx >= 640 && layout.widthPx > availableWidthPx
+        )
+
+        this.assertNone(tooWide, 'Did not fit the available width!')
+    }
+
+    @test()
+    protected static async growsTallerWithoutGrowingWider() {
+        const sizes = [30, 60, 120].map((count) =>
+            this.layout(this.plain(count), 800)
+        )
+        const [small, medium, large] = sizes
+
+        assert.isTrue(
+            large.heightPx > medium.heightPx &&
+                medium.heightPx > small.heightPx &&
+                sizes.every(({ widthPx }) => widthPx <= 800),
+            'Did not grow taller without growing wider!'
+        )
+    }
+
+    @test()
+    protected static async shrinksAsNodesAreRemoved() {
+        const heights = [22, 14, 6].map(
+            (count) => this.layout(this.plain(count), 960).heightPx
+        )
+
+        assert.isTrue(
+            heights[0] > heights[1] && heights[1] > heights[2],
+            'Did not shrink as nodes were removed!'
+        )
+    }
+
+    @test()
+    protected static async drawsACircleWhileThereIsRoom() {
+        const { ringPx } = this.layout(this.plain(10), 960)
+
+        assert.isTrue(
+            ringPx.halfWidth > 0 && ringPx.halfWidth === ringPx.halfHeight,
+            'Did not draw a circle while there was room!'
+        )
+    }
+
+    @test()
+    protected static async drawsNodesAroundTheMiddleOfAWidenedGroup() {
+        const [tall, short] = [this.node('A', 120), this.node('B', 17)]
+        const { nodes, groups } = this.layout([tall, short, short], 960)
+
+        assert.isTrue(
+            Math.abs(nodes[0].degrees - groups[0].name.degrees) < 0.5,
+            'Did not draw a lone node at the middle of its widened group!'
+        )
+    }
+
+    private static get cases() {
+        return (this.builtCases ??= this.buildCases())
+    }
+
+    private static builtCases?: Case[]
+
+    private static buildCases() {
+        const shapes = [0, 1, 2, 3, 5, 10, 22, 60, 200].flatMap((count) => [
+            this.plain(count),
+            this.grouped(count, 1, 17.3),
+            [...this.grouped(count, 9, 17.3), this.node('End', 103.7)],
+            [this.node('Start', 103.7), ...this.grouped(count, 9, 17.3)],
+            this.plain(count).map((node) => ({ ...node, nameHeightPx: 69 })),
+            this.grouped(count, 1, 86.4),
+            this.grouped(count, 3, 69),
+            this.grouped(count, 7, 34.6),
+            this.grouped(count, 1, 69).map((node) => ({
+                ...node,
+                nameHeightPx: 52,
+                fullNameHeightPx: 140,
+            })),
+        ])
+
+        return shapes.flatMap((nodes) =>
+            [320, 640, 960, 1600].map((availableWidthPx) => ({
+                nodes,
+                availableWidthPx,
+                layout: this.layout(nodes, availableWidthPx),
+            }))
+        )
+    }
+
+    private static layout(nodes: LayoutNode[], availableWidthPx: number) {
+        return layoutLateralFlow({ nodes, availableWidthPx })
+    }
+
+    private static plain(count: number) {
+        return Array.from({ length: count }, () => this.node(undefined, 0))
+    }
+
+    private static grouped(count: number, size: number, heightPx: number) {
+        return Array.from({ length: count }, (_, idx) =>
+            this.node(`G${Math.floor(idx / size)}`, heightPx)
+        )
+    }
+
+    private static node(group: string | undefined, groupNameHeightPx: number) {
+        return {
+            group,
+            nameHeightPx: 17.3,
+            fullNameHeightPx: 46,
+            groupNameHeightPx,
+        }
+    }
+
+    private static labelsOf(
+        nodes: LayoutNode[],
+        layout: LateralFlowLayout
+    ): [Place, number][] {
+        return [
+            ...layout.nodes.map((place, idx): [Place, number] => [
+                place,
+                Math.max(
+                    nodeHeightPx,
+                    nodes[idx].nameHeightPx,
+                    nodes[idx].fullNameHeightPx
+                ),
+            ]),
+            ...layout.groups.map(({ first, name }): [Place, number] => [
+                name,
+                nodes[first].groupNameHeightPx,
+            ]),
+            ...layout.groups.flatMap(({ dividerBefore }) =>
+                dividerBefore ? [[dividerBefore, 10] as [Place, number]] : []
+            ),
+        ]
+    }
+
+    private static corners({ x, y, degrees }: Place, heightPx: number) {
+        const radians = (degrees * Math.PI) / 180
+        const [cos, sin] = [Math.cos(radians), Math.sin(radians)]
+
+        return [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+        ].map(([along, across]) => {
+            const u = (along * nodeWidthPx) / 2
+            const v = (across * heightPx) / 2
+            return { x: x + u * cos - v * sin, y: y + u * sin + v * cos }
+        })
+    }
+
+    private static ringPoint({ x, y, degrees }: Place) {
+        const radians = (degrees * Math.PI) / 180
+
+        return {
+            x: x - (nodeWidthPx / 2) * Math.cos(radians),
+            y: y - (nodeWidthPx / 2) * Math.sin(radians),
+        }
+    }
+
+    private static namesClearDividers(
+        nodes: LayoutNode[],
+        { groups }: LateralFlowLayout
+    ) {
+        const dividers = groups.flatMap(({ dividerBefore }) =>
+            dividerBefore ? [this.corners(dividerBefore, 0.01)] : []
+        )
+
+        return groups.every(({ first, name }) => {
+            const box = this.corners(name, nodes[first].groupNameHeightPx)
+            const textOnly = box.map((corner, idx) => {
+                const inner =
+                    box[idx === 0 || idx === 3 ? (idx === 0 ? 1 : 2) : idx]
+                const isInner = idx === 0 || idx === 3
+                const share = isInner ? 8 / nodeWidthPx : 0
+                return {
+                    x: corner.x + (inner.x - corner.x) * share,
+                    y: corner.y + (inner.y - corner.y) * share,
+                }
+            })
+            return dividers.every((divider) => !this.overlap(textOnly, divider))
+        })
+    }
+
+    private static overlap(a: Point[], b: Point[]) {
+        const axes = [a, b].flatMap((box) => [
+            { x: box[1].x - box[0].x, y: box[1].y - box[0].y },
+            { x: box[3].x - box[0].x, y: box[3].y - box[0].y },
+        ])
+
+        return axes.every((axis) => {
+            const length = Math.hypot(axis.x, axis.y) || 1
+            const project = (box: Point[]) =>
+                box.map(({ x, y }) => (x * axis.x + y * axis.y) / length)
+            const [pa, pb] = [project(a), project(b)]
+
+            return (
+                Math.min(...pa) < Math.max(...pb) - 0.05 &&
+                Math.min(...pb) < Math.max(...pa) - 0.05
+            )
+        })
+    }
+
+    private static assertNone(failing: Case[], message: string) {
+        assert.isEqualDeep(
+            failing.map(({ nodes, availableWidthPx }) => [
+                nodes.length,
+                nodes[0]?.groupNameHeightPx,
+                availableWidthPx,
+            ]),
+            [],
+            message
+        )
+    }
+}
+
+interface Point {
+    x: number
+    y: number
+}
+
+interface Case {
+    nodes: LayoutNode[]
+    availableWidthPx: number
+    layout: LateralFlowLayout
+}

@@ -495,6 +495,38 @@ export default class GraphRendererTest extends AbstractPackageTest {
     }
 
     @test()
+    protected static async showsAGivenViewportWithoutFitting() {
+        const viewport = { x: 10, y: 20, zoom: 1 }
+        const { container } = this.render({ viewport })
+        const fake = await this.simulateRfInstance()
+        const div = container.querySelector('.graph-renderer') as HTMLElement
+
+        assert.isEqualDeep(
+            [
+                lastFakeReactFlowProps?.viewport,
+                fake.passedFitViewOptions,
+                div.style.visibility,
+            ],
+            [viewport, undefined, ''],
+            'Did not show a given viewport without fitting!'
+        )
+    }
+
+    @test()
+    protected static async letsThePageScrollOverAGivenViewport() {
+        this.render({ viewport: { x: 0, y: 0, zoom: 1 } })
+
+        assert.isEqualDeep(
+            [
+                lastFakeReactFlowProps?.preventScrolling,
+                lastFakeReactFlowProps?.zoomOnDoubleClick,
+            ],
+            [false, false],
+            'Did not let the page scroll over a given viewport!'
+        )
+    }
+
+    @test()
     protected static async highlightsHoveredEdge() {
         this.renderHoverFirstEdge()
 
@@ -923,6 +955,7 @@ export default class GraphRendererTest extends AbstractPackageTest {
             edges,
             minZoom,
             viewPadding,
+            viewport,
             showControls,
         } = options ?? {}
 
@@ -942,6 +975,7 @@ export default class GraphRendererTest extends AbstractPackageTest {
                 onEdgeMouseLeave={this.onEdgeMouseLeave}
                 minZoom={minZoom}
                 viewPadding={viewPadding}
+                viewport={viewport}
                 showControls={showControls}
             />
         )
@@ -971,6 +1005,7 @@ export interface RenderOptions {
     edges?: EnrichedEdge[]
     minZoom?: number
     viewPadding?: number
+    viewport?: { x: number; y: number; zoom: number }
     showControls?: boolean
 }
 
