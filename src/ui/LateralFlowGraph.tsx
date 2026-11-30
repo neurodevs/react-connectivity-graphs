@@ -13,6 +13,13 @@ import GraphRenderer, {
     CustomNodeTypes,
     GraphRendererProps,
 } from './GraphRenderer.js'
+import {
+    collapseEdges,
+    collapseNodes,
+    collapseTrace,
+    drawnIdsOf,
+    linksToMembers,
+} from '../functions/collapseGroups.js'
 import layoutLateralFlow, {
     dividerHeightPx,
     nodeHeightPx,
@@ -26,17 +33,30 @@ export interface LateralFlowGraphProps {
     nodes: SimpleNode[]
     edges: LateralizedEdge[]
     showsGroups?: boolean
+    collapsedGroups?: string[]
     onEdgeMouseEnter?: GraphRendererProps['onEdgeMouseEnter']
     onEdgeMouseLeave?: GraphRendererProps['onEdgeMouseLeave']
 }
 
 const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
-    nodes,
+    nodes: everyNode,
     edges,
     showsGroups = false,
+    collapsedGroups = noGroups,
     onEdgeMouseEnter,
     onEdgeMouseLeave,
 }) => {
+    const graphContent = JSON.stringify({
+        nodes: everyNode,
+        edges,
+        collapsedGroups,
+    })
+
+    const { nodes, memberIds, drawnIds } = useMemo(() => {
+        const collapsed = collapseNodes(everyNode, collapsedGroups)
+        return { ...collapsed, drawnIds: drawnIdsOf(collapsed.memberIds) }
+    }, [graphContent])
+
     const [isDividerHovered, setIsDividerHovered] = useState(false)
     const stopWaitingRef = useRef<() => void>(undefined)
     useEffect(() => () => stopWaitingRef.current?.(), [])
@@ -156,9 +176,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         })
     }, [labelContent, JSON.stringify(nodes), sizesPx, widthPx])
 
-    const graphContent = JSON.stringify({ nodes, edges })
-
-    const { enrichedNodes, enrichedEdges } = useMemo(() => {
+    const { enrichedNodes, enrichedEdges, everyEdge } = useMemo(() => {
         throwIfEdgesAndZeroNodes()
         return enrichGraph()
     }, [graphContent, isRevealingGroups, layout])
@@ -171,7 +189,7 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
         () =>
             lockedId === undefined
                 ? undefined
-                : traceThrough(enrichedEdges, lockedId),
+                : drawn(traceThrough(followedEdges(lockedId), lockedId)),
         [enrichedEdges, lockedId]
     )
 
@@ -272,8 +290,22 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
             reachable.nodeIds.has(hoveredId)
 
         return isTracingToHovered
-            ? traceBetween(enrichedEdges, lockedId, hoveredId)
+            ? drawn(
+                  traceBetween(
+                      followedEdges(lockedId, hoveredId),
+                      lockedId,
+                      hoveredId
+                  )
+              )
             : { nodeIds: new Set([lockedId]), edgeIds: new Set() }
+    }
+
+    function followedEdges(...ids: string[]) {
+        return [...everyEdge, ...linksToMembers(ids, memberIds)]
+    }
+
+    function drawn(trace: Trace) {
+        return collapseTrace(trace, enrichedEdges, drawnIds)
     }
 
     function startRevealingGroups() {
@@ -287,13 +319,19 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
     }
 
     function throwIfEdgesAndZeroNodes() {
-        if (edges.length > 0 && nodes.length === 0) {
+        if (edges.length > 0 && everyNode.length === 0) {
             throw new Error('Cannot create a graph with edges but no nodes!')
         }
     }
 
     function enrichGraph() {
+        const everyEdge = [
+            ...mapSimpleEdges('left'),
+            ...mapSimpleEdges('right'),
+        ]
+
         return {
+            everyEdge,
             enrichedNodes: [
                 ...mapSimpleNodes('left'),
                 ...mapSimpleNodes('right'),
@@ -305,13 +343,10 @@ const LateralFlowGraph: React.FC<LateralFlowGraphProps> = ({
                 ...getMidlineNodes(),
             ],
             enrichedEdges: [
-                ...withReciprocalCurves([
-                    ...mapSimpleEdges('left'),
-                    ...mapSimpleEdges('right'),
-                ]),
+                ...withReciprocalCurves(collapseEdges(everyEdge, drawnIds)),
                 ...getMidlineEdges(),
             ],
-        } satisfies EnrichedGraph
+        } satisfies EnrichedGraph & { everyEdge: EnrichedEdge[] }
     }
 
     function mapSimpleNodes(side: 'left' | 'right') {
@@ -623,6 +658,8 @@ function lineThrough(color: string) {
 }
 const groupLabelColor = '#baedaf'
 
+const noGroups: string[] = []
+
 const dwellMs = 200
 const defaultWidthPx = 960
 const midlineWidthPx = 32
@@ -820,6 +857,7 @@ export interface EnrichedEdge extends SimpleEdge {
     animated: boolean
     style: EnrichedEdgeStyle
     stream?: string | string[]
+    mergedEdgeIds?: string[]
     data?: SideArcShape
 }
 

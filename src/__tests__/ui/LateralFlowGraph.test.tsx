@@ -1,6 +1,6 @@
 import { test, assert } from '@neurodevs/node-tdd'
 import { act, render, RenderResult } from '@testing-library/react'
-import { Node } from '@xyflow/react'
+import { Edge, Node } from '@xyflow/react'
 import React from 'react'
 
 import FakeGraphRenderer, {
@@ -427,6 +427,328 @@ export default class LateralFlowGraphTest extends AbstractPackageTest {
             lastFakeGraphRendererProps?.pinsHoverOnClick as boolean,
             'Did not turn off pinning hovers on click!'
         )
+    }
+
+    @test()
+    protected static async drawsACollapsedGroupAsOneNode() {
+        this.renderCollapsed('Relays')
+
+        assert.isEqualDeep(
+            this.drawnLeftNodes,
+            [
+                ['calf', 'calf'],
+                ['hand', 'hand'],
+                ['collapsed-Relays', 'Relays (3)'],
+                ['vmpo', 'vmpo'],
+                ['vpl', 'vpl'],
+            ],
+            'Did not draw a collapsed group as one node!'
+        )
+    }
+
+    @test()
+    protected static async drawsNoCollapsedGroupUntilAskedTo() {
+        this.renderCollapsed()
+
+        assert.isEqualDeep(
+            this.drawnLeftNodes.length,
+            7,
+            'Drew a collapsed group without being asked to!'
+        )
+    }
+
+    @test()
+    protected static async keepsAGroupOfOneExpanded() {
+        this.renderCollapsed('Alone')
+
+        assert.isEqualDeep(
+            this.drawnLeftNodes.length,
+            7,
+            'Did not keep a group of one expanded!'
+        )
+    }
+
+    @test()
+    protected static async mergesConnectionsOfACollapsedGroup() {
+        this.renderCollapsed('Relays')
+
+        assert.isEqualDeep(
+            this.mergedEdges,
+            [
+                [
+                    'calf-left>collapsed-Relays-left',
+                    ['calf-lum-left-left', 'calf-gr-left-left'],
+                ],
+                ['hand-left>collapsed-Relays-left', ['hand-cer-left-left']],
+                [
+                    'collapsed-Relays-left>vmpo-right',
+                    ['lum-vmpo-left-right', 'cer-vmpo-left-right'],
+                ],
+                ['collapsed-Relays-left>vpl-right', ['gr-vpl-left-right']],
+            ],
+            'Did not merge connections of a collapsed group!'
+        )
+    }
+
+    @test()
+    protected static async drawsNoConnectionsWithinACollapsedGroup() {
+        this.renderCollapsed('Relays')
+
+        assert.isEqualDeep(
+            lastFakeGraphRendererProps?.edges.filter(
+                ({ source, target }) => source === target
+            ),
+            [],
+            'Drew connections within a collapsed group!'
+        )
+    }
+
+    @test()
+    protected static async neverBridgesACollapsedGroup() {
+        this.renderCollapsed('Relays')
+
+        assert.isEqualDeep(
+            lastFakeGraphRendererProps?.edges.filter(
+                ({ source, target }) =>
+                    /^(calf|hand)/.test(source) && /^(vmpo|vpl)/.test(target)
+            ),
+            [],
+            'Bridged a collapsed group!'
+        )
+    }
+
+    @test()
+    protected static async keepsCrossingsWithinACollapsedGroup() {
+        this.renderCollapsed('Thalamus')
+
+        assert.isEqualDeep(
+            lastFakeGraphRendererProps?.edges
+                .filter(
+                    ({ source, target }) =>
+                        /Thalamus/.test(source) && /Thalamus/.test(target)
+                )
+                .map(({ source, target, type }) => [source, target, type]),
+            [
+                [
+                    'collapsed-Thalamus-left',
+                    'collapsed-Thalamus-right',
+                    'reciprocal',
+                ],
+                [
+                    'collapsed-Thalamus-right',
+                    'collapsed-Thalamus-left',
+                    'reciprocal',
+                ],
+            ],
+            'Did not keep crossings within a collapsed group!'
+        )
+    }
+
+    @test()
+    protected static async keepsOtherConnectionsUnmerged() {
+        this.renderCollapsed('Alone')
+
+        assert.isEqualDeep(
+            this.mergedEdges,
+            [],
+            'Merged connections that needed no merging!'
+        )
+    }
+
+    @test()
+    protected static async leavesInvisibleConnectionsOutOfMergedOnes() {
+        const { nodes, edges } = this.collapsibleOptions
+        this.renderCollapsed('Relays', {
+            nodes,
+            edges: edges.map((edge) =>
+                edge.id === 'calf-gr' ? { ...edge, opacity: 0 } : edge
+            ),
+        })
+
+        assert.isEqualDeep(
+            this.mergedEdges?.[0][1],
+            ['calf-lum-left-left'],
+            'Did not leave invisible connections out!'
+        )
+    }
+
+    @test()
+    protected static async showsACollapsedNodeAsBrightlyAsItsBrightestStructure() {
+        const { nodes, edges } = this.collapsibleOptions
+        this.renderCollapsed('Relays', {
+            nodes: nodes.map((node) =>
+                node.group === 'Relays'
+                    ? {
+                          ...node,
+                          opacity:
+                              node.id === 'gr'
+                                  ? { left: 0.25, right: 0.5 }
+                                  : 0.25,
+                      }
+                    : node
+            ),
+            edges,
+        })
+
+        assert.isEqualDeep(
+            ['left', 'right'].map(
+                (side) =>
+                    this.renderedNode(`collapsed-Relays-${side}`)?.data.style
+                        .opacity
+            ),
+            [0.25, 0.5],
+            'Did not show a collapsed node as brightly as its brightest!'
+        )
+    }
+
+    @test()
+    protected static async tracesThroughACollapsedGroupByItsStructures() {
+        this.renderCollapsed('Relays')
+        this.clickNode('hand-left')
+
+        assert.isEqualDeep(
+            [this.reachableIds, this.reachableEdgeIds],
+            [
+                ['collapsed-Relays-left', 'hand-left', 'vmpo-right'],
+                [
+                    'merged-collapsed-Relays-left>vmpo-right',
+                    'merged-hand-left>collapsed-Relays-left',
+                ],
+            ],
+            'Did not trace through a collapsed group by its structures!'
+        )
+    }
+
+    @test()
+    protected static async tracesEverythingThroughAClickedCollapsedGroup() {
+        this.renderCollapsed('Relays')
+        this.clickNode('collapsed-Relays-left')
+
+        assert.isEqualDeep(
+            this.reachableIds,
+            [
+                'calf-left',
+                'collapsed-Relays-left',
+                'hand-left',
+                'vmpo-right',
+                'vpl-right',
+            ],
+            'Did not trace everything through a clicked collapsed group!'
+        )
+    }
+
+    @test()
+    protected static async tracesBetweenACollapsedGroupAndAStructure() {
+        this.renderCollapsed('Relays')
+        this.clickNode('collapsed-Relays-left')
+        this.hoverStructure('vpl-right')
+
+        assert.isEqualDeep(
+            [this.tracedIds, [...lastFakeGraphRendererProps!.trace!.edgeIds]],
+            [
+                ['collapsed-Relays-left', 'vpl-right'],
+                ['merged-collapsed-Relays-left>vpl-right'],
+            ],
+            'Did not trace between a collapsed group and a structure!'
+        )
+    }
+
+    @test()
+    protected static async tracesBetweenTwoCollapsedGroups() {
+        this.renderCollapsed('Relays', undefined, 'Skin')
+        this.clickNode('collapsed-Skin-left')
+        this.hoverStructure('collapsed-Relays-left')
+
+        assert.isEqualDeep(
+            this.tracedIds,
+            ['collapsed-Relays-left', 'collapsed-Skin-left'],
+            'Did not trace between two collapsed groups!'
+        )
+    }
+
+    @test()
+    protected static async tracesOnlyTheClickedCollapsedGroupUntilAnotherIsHovered() {
+        this.renderCollapsed('Relays')
+        this.clickNode('collapsed-Relays-left')
+
+        assert.isEqualDeep(
+            this.tracedIds,
+            ['collapsed-Relays-left'],
+            'Did not trace only the clicked collapsed group!'
+        )
+    }
+
+    private static renderCollapsed(
+        group?: string,
+        options = this.collapsibleOptions,
+        ...others: string[]
+    ) {
+        this.result = this.render({
+            ...options,
+            ...(group ? { collapsedGroups: [group, ...others] } : {}),
+        })
+    }
+
+    private static get collapsibleOptions(): LateralFlowGraphProps {
+        const node = (id: string, group: string) => ({
+            id,
+            label: id,
+            abbreviation: id,
+            group,
+        })
+        const edge = (
+            id: string,
+            stream: string,
+            side: LateralizedEdge['side'] = 'ipsilateral'
+        ) => {
+            const [source, target] = id.split('-')
+            return { id, source, target, side, stream }
+        }
+
+        return {
+            nodes: [
+                node('calf', 'Skin'),
+                node('hand', 'Skin'),
+                node('lum', 'Relays'),
+                node('cer', 'Relays'),
+                node('gr', 'Relays'),
+                node('vmpo', 'Thalamus'),
+                node('vpl', 'Thalamus'),
+            ],
+            edges: [
+                edge('calf-lum', 'CT'),
+                edge('calf-gr', 'Aβ'),
+                edge('hand-cer', 'CT'),
+                edge('lum-cer', 'Other'),
+                edge('lum-vmpo', 'CT', 'contralateral'),
+                edge('cer-vmpo', 'CT', 'contralateral'),
+                edge('gr-vpl', 'Aβ', 'contralateral'),
+                edge('vpl-vpl', 'Crossing', 'contralateral'),
+            ],
+        }
+    }
+
+    private static get drawnLeftNodes() {
+        return lastFakeGraphRendererProps!.nodes
+            .filter(({ id }) => id.endsWith('-left') && !/divider/.test(id))
+            .map(({ id, data }) => [id.replace('-left', ''), data.label])
+    }
+
+    private static get mergedEdges() {
+        return lastFakeGraphRendererProps!.edges
+            .filter(({ source }) => source.endsWith('-left'))
+            .flatMap((edge) => {
+                const { source, target, mergedEdgeIds } = edge as Edge & {
+                    mergedEdgeIds?: string[]
+                }
+                return mergedEdgeIds
+                    ? [[`${source}>${target}`, mergedEdgeIds]]
+                    : []
+            })
+    }
+
+    private static get reachableEdgeIds() {
+        return [...lastFakeGraphRendererProps!.reachable!.edgeIds].sort()
     }
 
     private static renderTraceable() {
